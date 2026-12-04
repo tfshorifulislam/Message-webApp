@@ -193,6 +193,7 @@ export type RightPannelProps = {
   onMarkRead: (conversationId: string) => Promise<void>;
   onLeaveGroup: (conversationId: string) => Promise<void>;
   onDeleteGroup: (conversationId: string) => Promise<void>;
+  onDeleteConversation: (conversationId: string) => Promise<void>;
   onError: (message: string) => void;
 };
 
@@ -208,6 +209,7 @@ export type ChatConversationListProps = {
   onMarkRead?: (chat: Chat) => void;
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
+  onDeleteConversation?: (chat: Chat) => void;
 };
 
 export type ChatConversationViewProps = {

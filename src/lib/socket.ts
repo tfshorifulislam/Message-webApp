@@ -211,6 +211,13 @@ export function joinConversationRoom(conversationId: string): void {
   }
 }
 
+export function leaveConversationRoom(conversationId: string): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.CONVERSATION_LEAVE, { conversationId });
+  }
+}
+
 export function joinGroupRoom(conversationId: string): void {
   const socket = getSocket();
   if (socket.connected) {

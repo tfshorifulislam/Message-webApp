@@ -80,6 +80,7 @@ type ConversationRowProps = {
   onMarkRead?: (chat: Chat) => void;
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
+  onDeleteConversation?: (chat: Chat) => void;
 };
 
 function ConversationRow({
@@ -90,6 +91,7 @@ function ConversationRow({
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
+  onDeleteConversation,
 }: ConversationRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -216,6 +218,14 @@ function ConversationRow({
             {chat.pinned ? "Unpin" : "Pin to top"}
           </DropdownMenuItem>
 
+          <DropdownMenuItem
+            onClick={() => runAction(onDeleteConversation)}
+            className="text-destructive data-highlighted:bg-destructive/10"
+          >
+            <Trash2 className="size-4" />
+            Delete Conversation
+          </DropdownMenuItem>
+
           {hasUnread && (
             <DropdownMenuItem onClick={() => runAction(onMarkRead)}>
               <CheckCheck className="size-4" />
@@ -259,6 +269,7 @@ const ChatConversationList = ({
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
+  onDeleteConversation,
 }: ChatConversationListProps) => {
   const sortedChats = [...chats].sort((a, b) => {
     const pinDiff = Number(b.pinned) - Number(a.pinned);
@@ -314,6 +325,7 @@ const ChatConversationList = ({
           onMarkRead={onMarkRead}
           onLeaveGroup={onLeaveGroup}
           onDeleteGroup={onDeleteGroup}
+          onDeleteConversation={onDeleteConversation}
         />
       ))}
     </div>

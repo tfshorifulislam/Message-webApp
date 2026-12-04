@@ -24,6 +24,7 @@ const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
 import {
   ApiError,
   createConversation,
+  deleteConversation,
   deleteGroup,
   deleteMessage,
   editMessage,
@@ -48,6 +49,7 @@ import {
   emitTypingStop,
   getSocket,
   joinConversationRoom,
+  leaveConversationRoom,
   SOCKET_EVENTS,
   type ConversationReadPayload,
   type GroupMemberAddedPayload,
@@ -871,6 +873,47 @@ const ChatLayout = () => {
     );
   };
 
+  const handleDeleteConversation = async (conversationId: string) => {
+    await deleteConversation(conversationId);
+
+    leaveConversationRoom(conversationId);
+
+    setChats((prev) => prev.filter((chat) => chat.id !== conversationId));
+    setMessages((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setMessagePagination((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setParticipantsByConversation((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setCallsByConversation((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setTypingByConversation((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setLoadingOlderFor((curr) => (curr === conversationId ? null : curr));
+    setLoadingMessagesFor((curr) => (curr === conversationId ? null : curr));
+
+    setSelectedChat((prev) => (prev && prev.id === conversationId ? null : prev));
+    setConversationDetailsOpen(false);
+    setReplyingTo((prev) =>
+      prev && prev.conversationId === conversationId ? null : prev
+    );
+  };
+
   const handleDeleteGroup = async (conversationId: string) => {
     await deleteGroup(conversationId);
     setChats((prev) => prev.filter((chat) => chat.id !== conversationId));
@@ -984,6 +1027,7 @@ const ChatLayout = () => {
             onMarkRead={handleMarkRead}
             onLeaveGroup={handleLeaveGroup}
             onDeleteGroup={handleDeleteGroup}
+            onDeleteConversation={handleDeleteConversation}
             onError={setErrorBanner}
           />
         </div>

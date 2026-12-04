@@ -97,6 +97,15 @@ export async function getConversationParticipants(
   return response.data;
 }
 
+export async function deleteConversation(conversationId: string): Promise<void> {
+  await apiRequest<PinConversationResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/for-me`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
 export async function pinConversation(
   conversationId: string,
   pinned: boolean

@@ -71,6 +71,7 @@ const ChatRightPannel = ({
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
+  onDeleteConversation,
   onError,
 }: RightPannelProps) => {
   const { resolvedTheme, toggleTheme } = useTheme();
@@ -85,6 +86,8 @@ const ChatRightPannel = ({
 
   const [pendingGroupAction, setPendingGroupAction] =
     useState<PendingGroupAction>(null);
+  const [pendingConversationDelete, setPendingConversationDelete] =
+    useState<Chat | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
@@ -145,6 +148,27 @@ const ChatRightPannel = ({
   const requestGroupAction = (type: "leave" | "delete", chat: Chat) => {
     setConfirmError(null);
     setPendingGroupAction({ type, chat });
+  };
+
+  const requestConversationDelete = (chat: Chat) => {
+    setConfirmError(null);
+    setPendingConversationDelete(chat);
+  };
+
+  const handleConfirmConversationDelete = async () => {
+    if (!pendingConversationDelete) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      await onDeleteConversation(pendingConversationDelete.id);
+      setPendingConversationDelete(null);
+    } catch (err) {
+      setConfirmError(
+        err instanceof Error ? err.message : "Something went wrong"
+      );
+    } finally {
+      setConfirmBusy(false);
+    }
   };
 
   const handleConfirmGroupAction = async () => {
@@ -271,6 +295,7 @@ const ChatRightPannel = ({
             onMarkRead={handleMarkRead}
             onLeaveGroup={(chat) => requestGroupAction("leave", chat)}
             onDeleteGroup={(chat) => requestGroupAction("delete", chat)}
+            onDeleteConversation={requestConversationDelete}
           />
         </div>
 
@@ -437,6 +462,50 @@ const ChatRightPannel = ({
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      <Dialog
+        open={Boolean(pendingConversationDelete)}
+        onOpenChange={(open) => {
+          if (!open && !confirmBusy) {
+            setPendingConversationDelete(null);
+            setConfirmError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete conversation?</DialogTitle>
+            <DialogDescription>
+              {`This will remove "${pendingConversationDelete?.name ?? "this conversation"}" from your conversation list. Other participants won't be affected.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {confirmError && (
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {confirmError}
+            </p>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPendingConversationDelete(null)}
+              disabled={confirmBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void handleConfirmConversationDelete()}
+              disabled={confirmBusy}
+            >
+              {confirmBusy ? "Please wait..." : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Group action confirmation */}
       <Dialog

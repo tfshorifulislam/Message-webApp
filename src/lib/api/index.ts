@@ -16,6 +16,7 @@ export {
 } from "./users.api";
 export {
   createConversation,
+  deleteConversation,
   getConversation,
   getConversationParticipants,
   listConversations,
