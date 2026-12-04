@@ -30,8 +30,10 @@ type CallOverlayProps = {
   remoteStream: MediaStream | null;
   isMuted: boolean;
   isCameraOff: boolean;
+  isSwitchingCamera?: boolean;
   elapsedSeconds: number;
   endReason: string | null;
+  callError?: string | null;
   peerDisconnected: boolean;
   videoQuality?: VideoQualityProfile;
   onAccept: () => void;
@@ -61,8 +63,10 @@ const CallOverlay = ({
   remoteStream,
   isMuted,
   isCameraOff,
+  isSwitchingCamera = false,
   elapsedSeconds,
   endReason,
+  callError = null,
   peerDisconnected,
   videoQuality,
   onAccept,
@@ -312,6 +316,13 @@ const CallOverlay = ({
           </div>
         )}
 
+        {/* Inline error notice during active call */}
+        {callError && (
+          <div className="border-b bg-destructive/15 px-4 py-2 text-center text-xs text-destructive">
+            {callError}
+          </div>
+        )}
+
         {/* Controls */}
         <div className="flex items-center justify-center gap-3 border-t bg-muted/30 px-5 py-4">
           {callState === "ringing" ? (
@@ -381,11 +392,14 @@ const CallOverlay = ({
                     variant="secondary"
                     size="icon"
                     className="size-11 cursor-pointer rounded-full"
+                    disabled={isSwitchingCamera}
                     onClick={onSwitchCamera}
                     aria-label="Switch camera"
                     title="Switch front/rear camera"
                   >
-                    <SwitchCamera className="size-5" />
+                    <SwitchCamera
+                      className={`size-5 ${isSwitchingCamera ? "animate-spin" : ""}`}
+                    />
                   </Button>
                 </>
               )}

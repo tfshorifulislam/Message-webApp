@@ -125,7 +125,7 @@ const ChatLayout = () => {
   });
 
   useEffect(() => {
-    if (webRtcCall.callError) {
+    if (webRtcCall.callError && webRtcCall.callState === "idle") {
       setErrorBanner(webRtcCall.callError);
       webRtcCall.clearCallError();
     }
@@ -973,8 +973,10 @@ const ChatLayout = () => {
         remoteStream={webRtcCall.remoteStream}
         isMuted={webRtcCall.isMuted}
         isCameraOff={webRtcCall.isCameraOff}
+        isSwitchingCamera={webRtcCall.isSwitchingCamera}
         elapsedSeconds={webRtcCall.elapsedSeconds}
         endReason={webRtcCall.endReason}
+        callError={webRtcCall.callError}
         peerDisconnected={webRtcCall.peerDisconnected}
         videoQuality={webRtcCall.videoQuality}
         onAccept={() => void webRtcCall.acceptIncomingCall()}

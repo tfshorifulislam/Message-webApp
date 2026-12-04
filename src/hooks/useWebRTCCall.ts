@@ -35,6 +35,7 @@ import {
   type RawStatsSnapshot,
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
+import { switchCameraStreamAndTracks } from "@/lib/webrtc/cameraSwitch";
 
 type UseWebRTCCallOptions = {
   currentUserId: string | null;
@@ -55,6 +56,7 @@ export function useWebRTCCall({
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callError, setCallError] = useState<string | null>(null);
   const [endReason, setEndReason] = useState<string | null>(null);
@@ -68,6 +70,8 @@ export function useWebRTCCall({
   const activeCallRef = useRef<CallRecord | null>(null);
   const callStateRef = useRef<CallUiState>("idle");
   const isCameraOffRef = useRef(false);
+  const isSwitchingCameraRef = useRef(false);
+  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const statsTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -142,6 +146,9 @@ export function useWebRTCCall({
     setVideoQuality(getProfileByLevel("very_good"));
     setIsMuted(false);
     setIsCameraOff(false);
+    setIsSwitchingCamera(false);
+    isSwitchingCameraRef.current = false;
+    peerConnectionsRef.current.clear();
     setPeerDisconnected(false);
   }, []);
 
@@ -230,6 +237,7 @@ export function useWebRTCCall({
 
       const pc = new RTCPeerConnection({ iceServers });
       pcRef.current = pc;
+      peerConnectionsRef.current.set(callId, pc);
 
       for (const track of stream.getTracks()) {
         pc.addTrack(track, stream);
@@ -471,60 +479,58 @@ export function useWebRTCCall({
   const switchCamera = useCallback(async () => {
     const stream = localStreamRef.current;
     const pc = pcRef.current;
-    if (!stream || !pc) return;
+    if (!stream || !pc || isSwitchingCameraRef.current) return;
 
-    const nextFacing = facingMode === "user" ? "environment" : "user";
+    isSwitchingCameraRef.current = true;
+    setIsSwitchingCamera(true);
+    setCallError(null);
+
     try {
-      const newVideoStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: nextFacing,
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          frameRate: { ideal: 30 },
-        },
-      });
-      const newVideoTrack = newVideoStream.getVideoTracks()[0];
-      if (!newVideoTrack) return;
-
-      const sender = pc
-        .getSenders()
-        .find((s) => s.track && s.track.kind === "video");
-      if (sender) {
-        await sender.replaceTrack(newVideoTrack);
-      }
-
-      for (const oldTrack of stream.getVideoTracks()) {
-        oldTrack.stop();
-        stream.removeTrack(oldTrack);
-      }
+      const peerConnections = Array.from(
+        new Set([pc, ...peerConnectionsRef.current.values()])
+      );
       const isAudioOnly =
         qualityControllerRef.current?.getCurrentProfile().level === "critical";
-      newVideoTrack.enabled = !isCameraOff && !isAudioOnly;
-      stream.addTrack(newVideoTrack);
+
+      const result = await switchCameraStreamAndTracks({
+        localStream: stream,
+        peerConnections,
+        currentFacing: facingMode,
+        isCameraOff: isCameraOffRef.current,
+        isAudioOnlyFallback: isAudioOnly,
+      });
+
+      localStreamRef.current = result.updatedStream;
+      setLocalStream(result.updatedStream);
+      setFacingMode(result.nextFacing);
 
       if (qualityControllerRef.current) {
-        const caps = detectCameraCapabilities(newVideoTrack);
+        const caps = detectCameraCapabilities(result.newVideoTrack);
         qualityControllerRef.current.setMaxSupportedLevel(
           getMaxSupportedProfileLevel(caps)
         );
         const currentProfile = qualityControllerRef.current.getCurrentProfile();
         setVideoQuality(currentProfile);
-        void applyAdaptiveProfileToPeerConnection(
-          pc,
-          stream,
-          currentProfile,
-          isCameraOff
+        await Promise.all(
+          peerConnections.map((peer) =>
+            applyAdaptiveProfileToPeerConnection(
+              peer,
+              result.updatedStream,
+              currentProfile,
+              isCameraOffRef.current
+            )
+          )
         );
       }
-
-      setFacingMode(nextFacing);
-      setLocalStream(new MediaStream(stream.getTracks()));
     } catch (err) {
       setCallError(
         err instanceof Error ? err.message : "Could not switch camera"
       );
+    } finally {
+      isSwitchingCameraRef.current = false;
+      setIsSwitchingCamera(false);
     }
-  }, [facingMode, isCameraOff]);
+  }, [facingMode]);
 
   // Register Socket.IO signaling listeners
   useEffect(() => {
@@ -709,6 +715,7 @@ export function useWebRTCCall({
     remoteStream,
     isMuted,
     isCameraOff,
+    isSwitchingCamera,
     elapsedSeconds,
     callError,
     endReason,
