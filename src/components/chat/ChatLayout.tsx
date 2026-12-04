@@ -7,6 +7,8 @@ import ChatRightPannel from "./ChatRightPannel";
 import ChatInitPage from "./ChatInitPage";
 import ChatSarchModal from "./ChatSarchModal";
 import ChatConversationView from "./ChatConversationView";
+import CreateGroupModal from "./CreateGroupModal";
+import GroupDetailsModal from "./GroupDetailsModal";
 
 import {
   ApiError,
@@ -14,6 +16,7 @@ import {
   deleteMessage,
   editMessage,
   getConversation,
+  getConversationParticipants,
   getCurrentAuthUser,
   getMessages,
   listConversations,
@@ -33,6 +36,10 @@ import {
   joinConversationRoom,
   SOCKET_EVENTS,
   type ConversationReadPayload,
+  type GroupMemberAddedPayload,
+  type GroupMemberRemovedPayload,
+  type GroupMemberRoleUpdatedPayload,
+  type GroupUpdatedPayload,
   type MessageDeletedPayload,
   type MessageStatusPayload,
   type TypingPayload,
@@ -40,7 +47,13 @@ import {
   type UserOnlinePayload,
 } from "@/lib/socket";
 
-import type { AuthUser, Chat, Message, PublicUser } from "@/types/chat";
+import type {
+  AuthUser,
+  Chat,
+  ConversationParticipant,
+  Message,
+  PublicUser,
+} from "@/types/chat";
 
 function upsertMessageList(list: Message[], incoming: Message): Message[] {
   const index = list.findIndex((m) => m.id === incoming.id);
@@ -58,16 +71,22 @@ const ChatLayout = () => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [open, setOpen] = useState(false);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [groupDetailsOpen, setGroupDetailsOpen] = useState(false);
 
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  const [participantsByConversation, setParticipantsByConversation] = useState<
+    Record<string, ConversationParticipant[]>
+  >({});
   const [loadingMessagesFor, setLoadingMessagesFor] = useState<string | null>(
     null
   );
   const [typingByConversation, setTypingByConversation] = useState<
-    Record<string, boolean>
+    Record<string, Record<string, string>>
   >({});
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -236,16 +255,25 @@ const ChatLayout = () => {
       if (payload.userId === currentUserIdRef.current) return;
       setTypingByConversation((prev) => ({
         ...prev,
-        [payload.conversationId]: true,
+        [payload.conversationId]: {
+          ...(prev[payload.conversationId] ?? {}),
+          [payload.userId]: payload.userName || "Someone",
+        },
       }));
     };
 
     const handleTypingStop = (payload: TypingPayload) => {
       if (payload.userId === currentUserIdRef.current) return;
-      setTypingByConversation((prev) => ({
-        ...prev,
-        [payload.conversationId]: false,
-      }));
+      setTypingByConversation((prev) => {
+        const current = prev[payload.conversationId];
+        if (!current) return prev;
+        const next = { ...current };
+        delete next[payload.userId];
+        return {
+          ...prev,
+          [payload.conversationId]: next,
+        };
+      });
     };
 
     const handleUserOnline = (payload: UserOnlinePayload) => {
@@ -269,6 +297,15 @@ const ChatLayout = () => {
             }
           : prev
       );
+      setParticipantsByConversation((prev) => {
+        const next: Record<string, ConversationParticipant[]> = {};
+        for (const [convId, list] of Object.entries(prev)) {
+          next[convId] = list.map((p) =>
+            p.id === payload.userId ? { ...p, online: true } : p
+          );
+        }
+        return next;
+      });
     };
 
     const handleUserOffline = (payload: UserOfflinePayload) => {
@@ -300,6 +337,118 @@ const ChatLayout = () => {
             }
           : prev
       );
+      setParticipantsByConversation((prev) => {
+        const next: Record<string, ConversationParticipant[]> = {};
+        for (const [convId, list] of Object.entries(prev)) {
+          next[convId] = list.map((p) =>
+            p.id === payload.userId
+              ? { ...p, online: false, lastSeen: payload.lastSeen }
+              : p
+          );
+        }
+        return next;
+      });
+    };
+
+    const handleGroupUpdated = (payload: GroupUpdatedPayload) => {
+      setChats((prev) => {
+        const exists = prev.some((c) => c.id === payload.conversationId);
+        if (!exists) {
+          return [payload.conversation, ...prev];
+        }
+        return prev.map((c) =>
+          c.id === payload.conversationId
+            ? { ...c, ...payload.conversation, pinned: c.pinned }
+            : c
+        );
+      });
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, ...payload.conversation, pinned: prev.pinned }
+          : prev
+      );
+    };
+
+    const handleGroupMemberAdded = (payload: GroupMemberAddedPayload) => {
+      setParticipantsByConversation((prev) => ({
+        ...prev,
+        [payload.conversationId]: payload.participants,
+      }));
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === payload.conversationId
+            ? { ...c, memberCount: payload.participants.length }
+            : c
+        )
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, memberCount: payload.participants.length }
+          : prev
+      );
+    };
+
+    const handleGroupMemberRemoved = (payload: GroupMemberRemovedPayload) => {
+      const removedSelf = payload.userId === currentUserIdRef.current;
+      if (removedSelf || payload.groupDeleted) {
+        setChats((prev) =>
+          prev.filter((c) => c.id !== payload.conversationId)
+        );
+        setSelectedChat((prev) =>
+          prev && prev.id === payload.conversationId ? null : prev
+        );
+        setGroupDetailsOpen(false);
+        return;
+      }
+
+      setParticipantsByConversation((prev) => {
+        const list = prev[payload.conversationId];
+        if (!list) return prev;
+        const filtered = list.filter((p) => p.id !== payload.userId);
+        return { ...prev, [payload.conversationId]: filtered };
+      });
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === payload.conversationId
+            ? { ...c, memberCount: Math.max(0, c.memberCount - 1) }
+            : c
+        )
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, memberCount: Math.max(0, prev.memberCount - 1) }
+          : prev
+      );
+    };
+
+    const handleGroupMemberRoleUpdated = (
+      payload: GroupMemberRoleUpdatedPayload
+    ) => {
+      setParticipantsByConversation((prev) => {
+        const list = prev[payload.conversationId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [payload.conversationId]: list.map((p) =>
+            p.id === payload.userId ? { ...p, role: payload.role } : p
+          ),
+        };
+      });
+
+      if (payload.userId === currentUserIdRef.current) {
+        setChats((prev) =>
+          prev.map((c) =>
+            c.id === payload.conversationId
+              ? { ...c, currentUserRole: payload.role }
+              : c
+          )
+        );
+        setSelectedChat((prev) =>
+          prev && prev.id === payload.conversationId
+            ? { ...prev, currentUserRole: payload.role }
+            : prev
+        );
+      }
     };
 
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -311,6 +460,13 @@ const ChatLayout = () => {
     socket.on(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
     socket.on(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
     socket.on(SOCKET_EVENTS.USER_OFFLINE, handleUserOffline);
+    socket.on(SOCKET_EVENTS.GROUP_UPDATED, handleGroupUpdated);
+    socket.on(SOCKET_EVENTS.GROUP_MEMBER_ADDED, handleGroupMemberAdded);
+    socket.on(SOCKET_EVENTS.GROUP_MEMBER_REMOVED, handleGroupMemberRemoved);
+    socket.on(
+      SOCKET_EVENTS.GROUP_MEMBER_ROLE_UPDATED,
+      handleGroupMemberRoleUpdated
+    );
 
     return () => {
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -322,6 +478,13 @@ const ChatLayout = () => {
       socket.off(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
       socket.off(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
       socket.off(SOCKET_EVENTS.USER_OFFLINE, handleUserOffline);
+      socket.off(SOCKET_EVENTS.GROUP_UPDATED, handleGroupUpdated);
+      socket.off(SOCKET_EVENTS.GROUP_MEMBER_ADDED, handleGroupMemberAdded);
+      socket.off(SOCKET_EVENTS.GROUP_MEMBER_REMOVED, handleGroupMemberRemoved);
+      socket.off(
+        SOCKET_EVENTS.GROUP_MEMBER_ROLE_UPDATED,
+        handleGroupMemberRoleUpdated
+      );
       disconnectSocket();
     };
   }, [currentUser]);
@@ -340,6 +503,7 @@ const ChatLayout = () => {
   // Select conversation and load messages
   const handleSelectChat = useCallback(async (chat: Chat) => {
     setSelectedChat({ ...chat, unreadCount: 0 });
+    setReplyingTo(null);
     setErrorBanner(null);
 
     setChats((prev) =>
@@ -352,11 +516,24 @@ const ChatLayout = () => {
     setLoadingMessagesFor(chat.id);
 
     try {
-      const { items } = await getMessages(chat.id, { limit: 50 });
+      const [{ items }, participants] = await Promise.all([
+        getMessages(chat.id, { limit: 50 }),
+        chat.type === "group"
+          ? getConversationParticipants(chat.id)
+          : Promise.resolve(null),
+      ]);
+
       setMessages((prev) => ({
         ...prev,
         [chat.id]: items,
       }));
+
+      if (participants) {
+        setParticipantsByConversation((prev) => ({
+          ...prev,
+          [chat.id]: participants,
+        }));
+      }
 
       if (chat.unreadCount > 0) {
         await markConversationRead(chat.id);
@@ -384,12 +561,22 @@ const ChatLayout = () => {
     await handleSelectChat(conversation);
   };
 
+  const handleGroupCreated = async (group: Chat) => {
+    setChats((prev) => {
+      const exists = prev.some((c) => c.id === group.id);
+      return exists ? prev : [group, ...prev];
+    });
+    await handleSelectChat(group);
+  };
+
   // Send message (Socket.IO with REST fallback, deduplicated by message id)
   const handleSendMessage = (content: string) => {
     if (!selectedChat || !currentUser || !content.trim()) return;
 
     const conversationId = selectedChat.id;
     const trimmed = content.trim();
+    const replyToId = replyingTo?.id ?? undefined;
+    setReplyingTo(null);
     const tempId = `temp-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
 
@@ -397,7 +584,7 @@ const ChatLayout = () => {
       id: tempId,
       conversationId,
       senderId: currentUser.id,
-      replyToId: null,
+      replyToId: replyToId ?? null,
       content: trimmed,
       messageType: "text",
       status: "sending",
@@ -442,7 +629,7 @@ const ChatLayout = () => {
 
     const socket = connectSocket();
     if (socket.connected) {
-      emitMessageSend({ conversationId, content: trimmed }, (ack) => {
+      emitMessageSend({ conversationId, content: trimmed, replyToId }, (ack) => {
         if (ack.ok && ack.data) {
           reconcileSentMessage(ack.data);
         } else {
@@ -450,7 +637,7 @@ const ChatLayout = () => {
         }
       });
     } else {
-      void sendMessage(conversationId, { content: trimmed })
+      void sendMessage(conversationId, { content: trimmed, replyToId })
         .then(reconcileSentMessage)
         .catch((err) => {
           removeTempOnError(
@@ -550,6 +737,7 @@ const ChatLayout = () => {
         <ChatRightPannel
           currentUser={currentUser}
           onNewChat={() => setOpen(true)}
+          onNewGroup={() => setCreateGroupOpen(true)}
           onSelectChat={(chat) => void handleSelectChat(chat)}
           selectedChatId={selectedChat?.id ?? null}
           chats={filteredChats}
@@ -566,13 +754,24 @@ const ChatLayout = () => {
               chat={selectedChat}
               currentUserId={currentUser.id}
               messages={messages[selectedChat.id] ?? []}
+              participants={participantsByConversation[selectedChat.id] ?? []}
               isLoadingMessages={loadingMessagesFor === selectedChat.id}
-              isTyping={Boolean(typingByConversation[selectedChat.id])}
+              isTyping={
+                Object.keys(typingByConversation[selectedChat.id] ?? {})
+                  .length > 0
+              }
+              typingUserNames={Object.values(
+                typingByConversation[selectedChat.id] ?? {}
+              )}
+              replyingTo={replyingTo}
+              onReplyMessage={setReplyingTo}
+              onCancelReply={() => setReplyingTo(null)}
               onSendMessage={handleSendMessage}
               onEditMessage={handleEditMessage}
               onDeleteMessage={handleDeleteMessage}
               onTogglePin={handleTogglePin}
               onTypingChange={handleTypingChange}
+              onOpenGroupDetails={() => setGroupDetailsOpen(true)}
             />
           ) : (
             <ChatInitPage onNewChat={() => setOpen(true)} />
@@ -586,6 +785,60 @@ const ChatLayout = () => {
         onOpenChange={setOpen}
         onSelectUser={handleSelectUser}
       />
+
+      {/* Create Group Modal */}
+      <CreateGroupModal
+        open={createGroupOpen}
+        onOpenChange={setCreateGroupOpen}
+        onGroupCreated={handleGroupCreated}
+      />
+
+      {/* Group Details Modal */}
+      {selectedChat && selectedChat.type === "group" && (
+        <GroupDetailsModal
+          open={groupDetailsOpen}
+          onOpenChange={setGroupDetailsOpen}
+          chat={selectedChat}
+          currentUserId={currentUser.id}
+          participants={participantsByConversation[selectedChat.id] ?? []}
+          onGroupUpdated={(updated) => {
+            setChats((prev) =>
+              prev.map((c) =>
+                c.id === updated.id ? { ...c, ...updated, pinned: c.pinned } : c
+              )
+            );
+            setSelectedChat((prev) =>
+              prev && prev.id === updated.id
+                ? { ...prev, ...updated, pinned: prev.pinned }
+                : prev
+            );
+          }}
+          onParticipantsUpdated={(updatedList) => {
+            setParticipantsByConversation((prev) => ({
+              ...prev,
+              [selectedChat.id]: updatedList,
+            }));
+            setChats((prev) =>
+              prev.map((c) =>
+                c.id === selectedChat.id
+                  ? { ...c, memberCount: updatedList.length }
+                  : c
+              )
+            );
+            setSelectedChat((prev) =>
+              prev && prev.id === selectedChat.id
+                ? { ...prev, memberCount: updatedList.length }
+                : prev
+            );
+          }}
+          onGroupRemoved={(convId) => {
+            setChats((prev) => prev.filter((c) => c.id !== convId));
+            setSelectedChat((prev) =>
+              prev && prev.id === convId ? null : prev
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

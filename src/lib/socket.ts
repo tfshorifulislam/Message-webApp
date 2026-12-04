@@ -1,5 +1,12 @@
 import { io, type Socket } from "socket.io-client";
-import type { Message, MessageContentType, MessageStatus } from "@/types/chat";
+import type {
+  Chat,
+  ConversationParticipant,
+  ConversationRole,
+  Message,
+  MessageContentType,
+  MessageStatus,
+} from "@/types/chat";
 
 const RAW_SOCKET_URL =
   process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:8000";
@@ -10,6 +17,12 @@ export const SOCKET_EVENTS = {
   CONVERSATION_JOIN: "conversation:join",
   CONVERSATION_LEAVE: "conversation:leave",
   CONVERSATION_READ: "conversation:read",
+  GROUP_JOIN: "group:join",
+  GROUP_LEAVE: "group:leave",
+  GROUP_UPDATED: "group:updated",
+  GROUP_MEMBER_ADDED: "group:member_added",
+  GROUP_MEMBER_REMOVED: "group:member_removed",
+  GROUP_MEMBER_ROLE_UPDATED: "group:member_role_updated",
   MESSAGE_SEND: "message:send",
   MESSAGE_NEW: "message:new",
   MESSAGE_UPDATED: "message:updated",
@@ -51,6 +64,30 @@ export type ConversationReadPayload = {
 export type TypingPayload = {
   conversationId: string;
   userId: string;
+  userName?: string;
+};
+
+export type GroupUpdatedPayload = {
+  conversationId: string;
+  conversation: Chat;
+};
+
+export type GroupMemberAddedPayload = {
+  conversationId: string;
+  addedUserIds: string[];
+  participants: ConversationParticipant[];
+};
+
+export type GroupMemberRemovedPayload = {
+  conversationId: string;
+  userId: string;
+  groupDeleted?: boolean;
+};
+
+export type GroupMemberRoleUpdatedPayload = {
+  conversationId: string;
+  userId: string;
+  role: ConversationRole;
 };
 
 export type UserOnlinePayload = {
@@ -94,6 +131,20 @@ export function joinConversationRoom(conversationId: string): void {
   const socket = getSocket();
   if (socket.connected) {
     socket.emit(SOCKET_EVENTS.CONVERSATION_JOIN, { conversationId });
+  }
+}
+
+export function joinGroupRoom(conversationId: string): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_JOIN, { conversationId });
+  }
+}
+
+export function leaveGroupRoom(conversationId: string): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_LEAVE, { conversationId });
   }
 }
 

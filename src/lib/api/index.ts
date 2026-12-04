@@ -31,3 +31,14 @@ export {
   sendMessage,
   type ListMessagesParams,
 } from "./messages.api";
+export {
+  addGroupMembers,
+  createGroup,
+  deleteGroup,
+  leaveGroup,
+  removeGroupMember,
+  updateGroup,
+  updateGroupMemberRole,
+  type CreateGroupInput,
+  type UpdateGroupInput,
+} from "./groups.api";

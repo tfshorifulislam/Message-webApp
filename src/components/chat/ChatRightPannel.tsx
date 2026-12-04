@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LogOut, MessageCirclePlus, Settings } from "lucide-react";
+import { LogOut, MessageCirclePlus, Settings, Users } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +20,7 @@ import { RightPannelProps } from "@/types/chat";
 const ChatRightPannel = ({
   currentUser,
   onNewChat,
+  onNewGroup,
   onSelectChat,
   selectedChatId,
   chats,
@@ -70,15 +71,29 @@ const ChatRightPannel = ({
         <div className="flex items-center justify-between py-3">
           <h3 className="text-md font-semibold">Chat</h3>
 
-          <Button
-            variant="ghost"
-            onClick={onNewChat}
-            size="icon"
-            className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
-            aria-label="New chat"
-          >
-            <MessageCirclePlus className="size-5" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              onClick={onNewGroup}
+              size="icon"
+              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              aria-label="New group"
+              title="New group"
+            >
+              <Users className="size-5" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              onClick={onNewChat}
+              size="icon"
+              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              aria-label="New chat"
+              title="New chat"
+            >
+              <MessageCirclePlus className="size-5" />
+            </Button>
+          </div>
         </div>
 
         {/* Search */}

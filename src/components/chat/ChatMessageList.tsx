@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Pencil, Trash2, X } from "lucide-react";
+import { Check, Pencil, Reply, Trash2, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,9 +10,12 @@ import { ChatMessageListProps } from "@/types/chat";
 const ChatMessageList = ({
   messages,
   currentUserId,
+  isGroup = false,
+  participants = [],
   isLoading = false,
   onEditMessage,
   onDeleteMessage,
+  onReplyMessage,
 }: ChatMessageListProps) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -83,6 +86,14 @@ const ChatMessageList = ({
           const isEdited =
             !isDeleted && message.updatedAt !== message.createdAt;
           const isEditing = editingId === message.id;
+          const senderName =
+            isGroup && !isMine
+              ? participants.find((p) => p.id === message.senderId)?.name ||
+                "Member"
+              : null;
+          const repliedMessage = message.replyToId
+            ? messages.find((m) => m.id === message.replyToId)
+            : null;
 
           return (
             <div
@@ -93,6 +104,18 @@ const ChatMessageList = ({
             >
               {isMine && !isDeleted && !isEditing && (
                 <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                  {onReplyMessage && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 cursor-pointer text-muted-foreground hover:text-foreground"
+                      onClick={() => onReplyMessage(message)}
+                      aria-label="Reply to message"
+                    >
+                      <Reply className="size-3.5" />
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
@@ -125,6 +148,25 @@ const ChatMessageList = ({
                     : "rounded-tl-sm bg-muted"
                 }`}
               >
+                {senderName && (
+                  <p className="mb-1 text-xs font-semibold text-primary">
+                    {senderName}
+                  </p>
+                )}
+
+                {repliedMessage && (
+                  <div
+                    className={`mb-1.5 rounded-md border-l-2 px-2 py-1 text-xs ${
+                      isMine
+                        ? "border-primary-foreground/60 bg-primary-foreground/10"
+                        : "border-primary/60 bg-background/60"
+                    }`}
+                  >
+                    <p className="truncate opacity-80">
+                      {repliedMessage.content}
+                    </p>
+                  </div>
+                )}
                 {isEditing ? (
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -202,6 +244,19 @@ const ChatMessageList = ({
                   )}
                 </div>
               </div>
+
+              {!isMine && !isDeleted && onReplyMessage && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 cursor-pointer text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground"
+                  onClick={() => onReplyMessage(message)}
+                  aria-label="Reply to message"
+                >
+                  <Reply className="size-3.5" />
+                </Button>
+              )}
             </div>
           );
         })}

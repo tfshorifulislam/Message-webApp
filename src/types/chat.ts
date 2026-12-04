@@ -13,11 +13,14 @@ export type AuthUser = PublicUser & {
   createdAt: string;
 };
 
+export type ConversationRole = "admin" | "member";
+
 export type ConversationParticipant = {
   id: string;
   name: string;
   username: string;
   avatarUrl: string | null;
+  role: ConversationRole;
   online: boolean;
   lastSeen: string;
   joinedAt: string;
@@ -39,6 +42,10 @@ export type Chat = {
   name: string;
   username: string;
   avatar: string | null;
+  description: string;
+  createdBy: string | null;
+  memberCount: number;
+  currentUserRole: ConversationRole | null;
   lastMessage: string;
   lastMessageAt: string | null;
   unreadCount: number;
@@ -81,6 +88,7 @@ export type SendMessageInput = {
 export type RightPannelProps = {
   currentUser: AuthUser;
   onNewChat: () => void;
+  onNewGroup: () => void;
   onSelectChat: (chat: Chat) => void;
   selectedChatId: string | null;
   chats: Chat[];
@@ -104,26 +112,38 @@ export type ChatConversationViewProps = {
   chat: Chat;
   currentUserId: string;
   messages: Message[];
+  participants?: ConversationParticipant[];
   isLoadingMessages?: boolean;
   isTyping?: boolean;
+  typingUserNames?: string[];
+  replyingTo?: Message | null;
+  onReplyMessage?: (message: Message) => void;
+  onCancelReply?: () => void;
   onSendMessage: (content: string) => void;
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onTypingChange?: (isTyping: boolean) => void;
+  onOpenGroupDetails?: () => void;
 };
 
 export type ChatMessageInputProps = {
   onSend: (message: string) => void;
   onTypingChange?: (isTyping: boolean) => void;
+  replyingTo?: Message | null;
+  replySenderName?: string | null;
+  onCancelReply?: () => void;
 };
 
 export type ChatMessageListProps = {
   messages: Message[];
   currentUserId: string;
+  isGroup?: boolean;
+  participants?: ConversationParticipant[];
   isLoading?: boolean;
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
+  onReplyMessage?: (message: Message) => void;
 };
 
 export type ChatSarchModalProps = {

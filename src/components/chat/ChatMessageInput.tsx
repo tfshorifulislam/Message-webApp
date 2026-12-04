@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Send } from "lucide-react";
+import { Send, X } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ChatMessageInputProps } from "@/types/chat";
 
 const TYPING_TIMEOUT_MS = 1500;
 
-const ChatMessageInput = ({ onSend, onTypingChange }: ChatMessageInputProps) => {
+const ChatMessageInput = ({
+  onSend,
+  onTypingChange,
+  replyingTo = null,
+  replySenderName = null,
+  onCancelReply,
+}: ChatMessageInputProps) => {
   const [message, setMessage] = useState("");
   const isTypingRef = useRef(false);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -67,30 +73,57 @@ const ChatMessageInput = ({ onSend, onTypingChange }: ChatMessageInputProps) => 
   };
 
   return (
-    <div className="flex shrink-0 items-end gap-3 border-t p-4">
-      <Textarea
-        value={message}
-        onChange={(e) => handleChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            handleSend();
-          }
-        }}
-        placeholder="Write a message..."
-        className="max-h-32 min-h-11 resize-none"
-        rows={1}
-      />
+    <div className="shrink-0 border-t">
+      {replyingTo && (
+        <div className="flex items-center justify-between border-b bg-muted/50 px-4 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <span className="font-semibold">
+              Replying to {replySenderName || "message"}:
+            </span>{" "}
+            <span className="truncate text-muted-foreground">
+              {replyingTo.content}
+            </span>
+          </div>
+          {onCancelReply && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6 shrink-0 cursor-pointer"
+              onClick={onCancelReply}
+              aria-label="Cancel reply"
+            >
+              <X className="size-3.5" />
+            </Button>
+          )}
+        </div>
+      )}
 
-      <Button
-        size="icon"
-        className="size-11 shrink-0 cursor-pointer rounded-full"
-        disabled={!message.trim()}
-        onClick={handleSend}
-        aria-label="Send message"
-      >
-        <Send className="size-4" />
-      </Button>
+      <div className="flex items-end gap-3 p-4">
+        <Textarea
+          value={message}
+          onChange={(e) => handleChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              handleSend();
+            }
+          }}
+          placeholder="Write a message..."
+          className="max-h-32 min-h-11 resize-none"
+          rows={1}
+        />
+
+        <Button
+          size="icon"
+          className="size-11 shrink-0 cursor-pointer rounded-full"
+          disabled={!message.trim()}
+          onClick={handleSend}
+          aria-label="Send message"
+        >
+          <Send className="size-4" />
+        </Button>
+      </div>
     </div>
   );
 };

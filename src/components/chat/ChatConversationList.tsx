@@ -1,4 +1,4 @@
-import { Pin } from "lucide-react";
+import { Pin, Users } from "lucide-react";
 import { ChatConversationListProps } from "@/types/chat";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Badge } from "../ui/badge";
@@ -61,6 +61,9 @@ const ChatConversationList = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
+                {chat.type === "group" && (
+                  <Users className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
                 <span className="truncate">{chat.name}</span>
                 {chat.pinned && (
                   <Pin className="size-3 shrink-0 text-muted-foreground" />
