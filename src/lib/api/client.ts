@@ -62,7 +62,16 @@ function buildUrl(
   query?: Record<string, string | number | boolean | undefined | null>
 ): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${normalizedPath}`);
+  const rawUrl = `${API_BASE_URL}${normalizedPath}`;
+  const url =
+    rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
+      ? new URL(rawUrl)
+      : new URL(
+          rawUrl,
+          typeof window !== "undefined"
+            ? window.location.origin
+            : "http://localhost:3000"
+        );
 
   if (query) {
     for (const [key, value] of Object.entries(query)) {

@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { useAuth } from "@/components/providers/AuthProvider";
 import ChatRightPannel from "./ChatRightPannel";
 import ChatInitPage from "./ChatInitPage";
 import ChatSarchModal from "./ChatSarchModal";
 import ChatConversationView from "./ChatConversationView";
 import CreateGroupModal from "./CreateGroupModal";
 import GroupDetailsModal from "./GroupDetailsModal";
+import CallOverlay from "./CallOverlay";
+import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 
 import {
   ApiError,
@@ -16,11 +19,11 @@ import {
   deleteMessage,
   editMessage,
   getConversation,
+  getConversationCalls,
   getConversationParticipants,
-  getCurrentAuthUser,
   getMessages,
+  getSocketAuthToken,
   listConversations,
-  logout,
   markConversationRead,
   pinConversation,
   sendMessage,
@@ -33,6 +36,7 @@ import {
   emitMessageSend,
   emitTypingStart,
   emitTypingStop,
+  getSocket,
   joinConversationRoom,
   SOCKET_EVENTS,
   type ConversationReadPayload,
@@ -49,6 +53,8 @@ import {
 
 import type {
   AuthUser,
+  CallRecord,
+  CallType,
   Chat,
   ConversationParticipant,
   Message,
@@ -67,9 +73,15 @@ function upsertMessageList(list: Message[], incoming: Message): Message[] {
 
 const ChatLayout = () => {
   const router = useRouter();
+  const {
+    status: authStatus,
+    user: currentUser,
+    error: authError,
+    setUser: setCurrentUser,
+    logout: authLogout,
+  } = useAuth();
+  const redirectedToLoginRef = useRef(false);
 
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [groupDetailsOpen, setGroupDetailsOpen] = useState(false);
@@ -79,6 +91,9 @@ const ChatLayout = () => {
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [participantsByConversation, setParticipantsByConversation] = useState<
     Record<string, ConversationParticipant[]>
+  >({});
+  const [callsByConversation, setCallsByConversation] = useState<
+    Record<string, CallRecord[]>
   >({});
   const [loadingMessagesFor, setLoadingMessagesFor] = useState<string | null>(
     null
@@ -93,6 +108,29 @@ const ChatLayout = () => {
   const selectedChatIdRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
 
+  const handleCallRecordFinalized = useCallback((call: CallRecord) => {
+    setCallsByConversation((prev) => {
+      const existing = prev[call.conversationId] ?? [];
+      const filtered = existing.filter((c) => c.id !== call.id);
+      return {
+        ...prev,
+        [call.conversationId]: [call, ...filtered],
+      };
+    });
+  }, []);
+
+  const webRtcCall = useWebRTCCall({
+    currentUserId: currentUser?.id ?? null,
+    onCallRecordFinalized: handleCallRecordFinalized,
+  });
+
+  useEffect(() => {
+    if (webRtcCall.callError) {
+      setErrorBanner(webRtcCall.callError);
+      webRtcCall.clearCallError();
+    }
+  }, [webRtcCall]);
+
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?.id ?? null;
   }, [selectedChat]);
@@ -101,17 +139,25 @@ const ChatLayout = () => {
     currentUserIdRef.current = currentUser?.id ?? null;
   }, [currentUser]);
 
-  // 1. Verify authentication and load initial conversations
+  // 1. Handle auth state machine redirects and load initial conversations
   useEffect(() => {
+    if (authStatus === "loading") {
+      return;
+    }
+
+    if (authStatus === "unauthenticated") {
+      if (!redirectedToLoginRef.current) {
+        redirectedToLoginRef.current = true;
+        router.replace("/login");
+      }
+      return;
+    }
+
+    redirectedToLoginRef.current = false;
     let cancelled = false;
 
-    async function init() {
+    async function loadInitialConversations() {
       try {
-        const { user } = await getCurrentAuthUser();
-        if (cancelled) return;
-
-        setCurrentUser(user);
-
         const { items } = await listConversations({ limit: 50 });
         if (!cancelled) {
           setChats(items);
@@ -119,31 +165,53 @@ const ChatLayout = () => {
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
-          router.replace("/login");
+          setCurrentUser(null);
           return;
         }
         setErrorBanner(
           err instanceof Error ? err.message : "Failed to load chat session"
         );
-      } finally {
-        if (!cancelled) {
-          setAuthLoading(false);
-        }
       }
     }
 
-    void init();
+    void loadInitialConversations();
 
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [authStatus, router, setCurrentUser]);
 
-  // 2. Connect Socket.IO once authenticated
+  // 2. Connect Socket.IO once authenticated (using short-lived in-memory handshake token)
   useEffect(() => {
     if (!currentUser) return;
 
-    const socket = connectSocket();
+    let cancelled = false;
+    const socket = getSocket();
+
+    const connectWithToken = async () => {
+      try {
+        const token = await getSocketAuthToken();
+        if (!cancelled) {
+          connectSocket(token);
+        }
+      } catch {
+        if (!cancelled) {
+          connectSocket();
+        }
+      }
+    };
+
+    const handleConnectError = () => {
+      void getSocketAuthToken()
+        .then((token) => {
+          if (!cancelled) {
+            socket.auth = { token };
+          }
+        })
+        .catch(() => {});
+    };
+
+    void connectWithToken();
 
     const handleNewMessage = (incoming: Message) => {
       setMessages((prev) => {
@@ -451,6 +519,7 @@ const ChatLayout = () => {
       }
     };
 
+    socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_UPDATED, handleMessageUpdated);
     socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
@@ -469,6 +538,8 @@ const ChatLayout = () => {
     );
 
     return () => {
+      cancelled = true;
+      socket.off("connect_error", handleConnectError);
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
       socket.off(SOCKET_EVENTS.MESSAGE_UPDATED, handleMessageUpdated);
       socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
@@ -516,10 +587,13 @@ const ChatLayout = () => {
     setLoadingMessagesFor(chat.id);
 
     try {
-      const [{ items }, participants] = await Promise.all([
+      const [{ items }, participants, callHistory] = await Promise.all([
         getMessages(chat.id, { limit: 50 }),
         chat.type === "group"
           ? getConversationParticipants(chat.id)
+          : Promise.resolve(null),
+        chat.type === "private"
+          ? getConversationCalls(chat.id, { limit: 30 })
           : Promise.resolve(null),
       ]);
 
@@ -532,6 +606,13 @@ const ChatLayout = () => {
         setParticipantsByConversation((prev) => ({
           ...prev,
           [chat.id]: participants,
+        }));
+      }
+
+      if (callHistory) {
+        setCallsByConversation((prev) => ({
+          ...prev,
+          [chat.id]: callHistory.items,
         }));
       }
 
@@ -627,7 +708,7 @@ const ChatLayout = () => {
       setErrorBanner(message);
     };
 
-    const socket = connectSocket();
+    const socket = getSocket();
     if (socket.connected) {
       emitMessageSend({ conversationId, content: trimmed, replyToId }, (ack) => {
         if (ack.ok && ack.data) {
@@ -703,16 +784,30 @@ const ChatLayout = () => {
     setCurrentUser(updated);
   };
 
+  const handleStartCall = (callType: CallType) => {
+    if (!selectedChat || selectedChat.type !== "private" || !selectedChat.participant) {
+      return;
+    }
+    void webRtcCall.startCall(selectedChat.id, callType, {
+      id: selectedChat.participant.id,
+      name: selectedChat.participant.name,
+      username: selectedChat.participant.username,
+      avatarUrl: selectedChat.participant.avatarUrl,
+    });
+  };
+
   const handleLogout = async () => {
-    await logout();
+    await authLogout();
     disconnectSocket();
     router.replace("/login");
   };
 
-  if (authLoading || !currentUser) {
+  if (authStatus === "loading" || !currentUser) {
     return (
       <div className="flex h-screen items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading Callink...</p>
+        <p className="text-sm text-muted-foreground">
+          {authError || "Loading Callink..."}
+        </p>
       </div>
     );
   }
@@ -772,6 +867,9 @@ const ChatLayout = () => {
               onTogglePin={handleTogglePin}
               onTypingChange={handleTypingChange}
               onOpenGroupDetails={() => setGroupDetailsOpen(true)}
+              onStartCall={handleStartCall}
+              isCallActive={webRtcCall.callState !== "idle"}
+              calls={callsByConversation[selectedChat.id] ?? []}
             />
           ) : (
             <ChatInitPage onNewChat={() => setOpen(true)} />
@@ -839,6 +937,26 @@ const ChatLayout = () => {
           }}
         />
       )}
+
+      {/* Audio/Video Call Overlay */}
+      <CallOverlay
+        callState={webRtcCall.callState}
+        activeCall={webRtcCall.activeCall}
+        remotePeer={webRtcCall.remotePeer}
+        localStream={webRtcCall.localStream}
+        remoteStream={webRtcCall.remoteStream}
+        isMuted={webRtcCall.isMuted}
+        isCameraOff={webRtcCall.isCameraOff}
+        elapsedSeconds={webRtcCall.elapsedSeconds}
+        endReason={webRtcCall.endReason}
+        peerDisconnected={webRtcCall.peerDisconnected}
+        onAccept={() => void webRtcCall.acceptIncomingCall()}
+        onReject={webRtcCall.rejectIncomingCall}
+        onEnd={webRtcCall.endActiveCall}
+        onToggleMute={webRtcCall.toggleMute}
+        onToggleCamera={webRtcCall.toggleCamera}
+        onSwitchCamera={() => void webRtcCall.switchCamera()}
+      />
     </div>
   );
 };

@@ -1,5 +1,8 @@
 import { io, type Socket } from "socket.io-client";
 import type {
+  CallParticipantProfile,
+  CallRecord,
+  CallType,
   Chat,
   ConversationParticipant,
   ConversationRole,
@@ -33,6 +36,22 @@ export const SOCKET_EVENTS = {
   TYPING_STOP: "typing:stop",
   USER_ONLINE: "user:online",
   USER_OFFLINE: "user:offline",
+  CALL_INITIATE: "call:initiate",
+  CALL_INCOMING: "call:incoming",
+  CALL_OUTGOING: "call:outgoing",
+  CALL_ACCEPT: "call:accept",
+  CALL_ACCEPTED: "call:accepted",
+  CALL_REJECT: "call:reject",
+  CALL_REJECTED: "call:rejected",
+  CALL_CANCEL: "call:cancel",
+  CALL_CANCELLED: "call:cancelled",
+  CALL_BUSY: "call:busy",
+  CALL_END: "call:end",
+  CALL_ENDED: "call:ended",
+  CALL_OFFER: "call:offer",
+  CALL_ANSWER: "call:answer",
+  CALL_ICE_CANDIDATE: "call:ice-candidate",
+  CALL_PARTICIPANT_DISCONNECTED: "call:participant-disconnected",
 } as const;
 
 export type SocketAck<T = unknown> = {
@@ -90,6 +109,44 @@ export type GroupMemberRoleUpdatedPayload = {
   role: ConversationRole;
 };
 
+export type CallIncomingPayload = {
+  call: CallRecord;
+  caller: CallParticipantProfile;
+};
+
+export type CallOutgoingPayload = {
+  call: CallRecord;
+  receiver: CallParticipantProfile;
+};
+
+export type CallStateEventPayload = {
+  callId: string;
+  conversationId: string;
+  call: CallRecord;
+  acceptedBy?: string;
+  rejectedBy?: string;
+  cancelledBy?: string;
+  endedBy?: string;
+  receiverId?: string;
+};
+
+export type CallSdpPayload = {
+  callId: string;
+  sdp: RTCSessionDescriptionInit;
+  fromUserId: string;
+};
+
+export type CallIceCandidatePayload = {
+  callId: string;
+  candidate: RTCIceCandidateInit;
+  fromUserId: string;
+};
+
+export type CallParticipantDisconnectedPayload = {
+  callId: string;
+  userId: string;
+};
+
 export type UserOnlinePayload = {
   userId: string;
 };
@@ -112,8 +169,11 @@ export function getSocket(): Socket {
   return socketInstance;
 }
 
-export function connectSocket(): Socket {
+export function connectSocket(token?: string): Socket {
   const socket = getSocket();
+  if (token) {
+    socket.auth = { token };
+  }
   if (!socket.connected) {
     socket.connect();
   }
@@ -122,6 +182,7 @@ export function connectSocket(): Socket {
 
 export function disconnectSocket(): void {
   if (socketInstance) {
+    socketInstance.auth = {};
     socketInstance.disconnect();
     socketInstance = null;
   }
@@ -186,5 +247,76 @@ export function emitTypingStop(conversationId: string): void {
   const socket = getSocket();
   if (socket.connected) {
     socket.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId });
+  }
+}
+
+export function emitCallInitiate(
+  payload: { conversationId: string; callType: CallType },
+  ack?: (response: SocketAck<CallRecord>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.CALL_INITIATE, payload, ack);
+}
+
+export function emitCallAccept(
+  callId: string,
+  ack?: (response: SocketAck<CallRecord>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.CALL_ACCEPT, { callId }, ack);
+}
+
+export function emitCallReject(
+  callId: string,
+  ack?: (response: SocketAck<CallRecord>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.CALL_REJECT, { callId }, ack);
+}
+
+export function emitCallCancel(
+  callId: string,
+  ack?: (response: SocketAck<CallRecord>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.CALL_CANCEL, { callId }, ack);
+}
+
+export function emitCallEnd(
+  callId: string,
+  reason: "completed" | "failed" = "completed",
+  ack?: (response: SocketAck<CallRecord>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.CALL_END, { callId, reason }, ack);
+}
+
+export function emitCallOffer(
+  callId: string,
+  sdp: RTCSessionDescriptionInit
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.CALL_OFFER, { callId, sdp });
+  }
+}
+
+export function emitCallAnswer(
+  callId: string,
+  sdp: RTCSessionDescriptionInit
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.CALL_ANSWER, { callId, sdp });
+  }
+}
+
+export function emitCallIceCandidate(
+  callId: string,
+  candidate: RTCIceCandidateInit
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.CALL_ICE_CANDIDATE, { callId, candidate });
   }
 }

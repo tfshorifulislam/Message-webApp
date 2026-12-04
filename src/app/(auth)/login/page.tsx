@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,43 +12,44 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getCurrentAuthUser, loginWithGoogle } from "@/lib/api";
+import { loginWithGoogle } from "@/lib/api";
 import { GoogleIcon } from "@/lib/google.icon";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { status } = useAuth();
+  const redirectedRef = useRef(false);
+
   const [authError, setAuthError] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const params = new URLSearchParams(window.location.search);
-    return params.get("error") === "oauth_denied"
-      ? "Google sign-in was cancelled. Please try again."
-      : null;
+    const errorParam = params.get("error");
+    if (!errorParam) return null;
+    switch (errorParam) {
+      case "oauth_denied":
+        return "Google sign-in was cancelled. Please try again.";
+      case "email_not_verified":
+        return "Your Google account email is not verified.";
+      case "account_inactive":
+        return "Your account is inactive. Please contact support.";
+      default:
+        return "Google sign-in failed. Please try again.";
+    }
   });
-  const [checkingAuth, setCheckingAuth] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
-    getCurrentAuthUser()
-      .then(() => {
-        if (!cancelled) {
-          router.replace("/");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCheckingAuth(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
+    if (status === "authenticated" && !redirectedRef.current) {
+      redirectedRef.current = true;
+      router.replace("/");
+    }
+  }, [status, router]);
 
   const handleGoogleLogin = () => {
     setAuthError(null);
     loginWithGoogle();
   };
+
+  const isChecking = status === "loading";
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-10">
@@ -76,10 +78,10 @@ export default function LoginPage() {
               size="lg"
               className="h-12 w-full cursor-pointer gap-3 border-slate-300 font-medium hover:bg-slate-50"
               onClick={handleGoogleLogin}
-              disabled={checkingAuth}
+              disabled={isChecking || status === "authenticated"}
             >
               <GoogleIcon />
-              {checkingAuth ? "Checking session..." : "Continue with Google"}
+              {isChecking ? "Checking session..." : "Continue with Google"}
             </Button>
 
             <p className="text-center text-xs leading-relaxed text-muted-foreground">

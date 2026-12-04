@@ -1,40 +1,40 @@
-
 import { MessageCircle } from "lucide-react";
 
-const Loading = () => {
+export default function Loading() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-5">
-      <div className="flex flex-col items-center text-center">
-        {/* Animated Logo */}
-        <div className="relative mb-7 flex h-20 w-20 items-center justify-center">
-          <div className="absolute inset-0 animate-ping rounded-3xl bg-primary/10 [animation-duration:2s]" />
-
-          <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-primary/10 bg-primary/5">
-            <MessageCircle
-              className="h-9 w-9 text-primary"
-              strokeWidth={1.7}
-            />
-          </div>
+    <main className="relative flex min-h-screen flex-col items-center justify-center bg-background">
+      {/* Center Logo */}
+      <div className="flex flex-col items-center">
+        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary">
+          <MessageCircle
+            className="h-11 w-11 text-primary-foreground"
+            strokeWidth={2}
+            fill="currentColor"
+          />
         </div>
 
-        {/* Loading Text */}
-        <h2 className="text-base font-semibold tracking-tight text-foreground">
-          Getting things ready
-        </h2>
-
-        <p className="mt-2 text-sm text-muted-foreground">
-          Please wait while we prepare your conversations.
-        </p>
-
-        {/* Loading Indicator */}
-        <div className="mt-7 flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:0ms]" />
-          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:150ms]" />
-          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:300ms]" />
-        </div>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
+          Callink
+        </h1>
       </div>
+
+      {/* Bottom Loading Section */}
+      <div className="absolute bottom-12 flex flex-col items-center gap-3">
+        <div className="h-1 w-32 overflow-hidden rounded-full bg-muted">
+          <div className="h-full w-1/2 animate-[progress_1.5s_ease-in-out_infinite] rounded-full bg-primary" />
+        </div>
+
+        <p className="text-xs font-medium tracking-wide text-muted-foreground">
+          FROM CALLINK
+        </p>
+      </div>
+
+      <style>{`
+        @keyframes progress {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(200%); }
+        }
+      `}</style>
     </main>
   );
-};
-
-export default Loading;
+}

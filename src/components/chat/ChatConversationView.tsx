@@ -1,9 +1,33 @@
-import { Info, LockKeyhole, Pin, PinOff, Users } from "lucide-react";
+"use client";
+
+import { useState } from "react";
+import {
+  History,
+  Info,
+  LockKeyhole,
+  Phone,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
+  Pin,
+  PinOff,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import ChatMessageList from "./ChatMessageList";
 import ChatMessageInput from "./ChatMessageInput";
 import { ChatConversationViewProps } from "@/types/chat";
+
+function formatCallDuration(seconds: number): string {
+  if (!seconds || seconds <= 0) return "";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}
 
 function formatLastSeen(isoString?: string): string {
   if (!isoString) return "";
@@ -32,7 +56,11 @@ const ChatConversationView = ({
   onTogglePin,
   onTypingChange,
   onOpenGroupDetails,
+  onStartCall,
+  isCallActive = false,
+  calls = [],
 }: ChatConversationViewProps) => {
+  const [showCallHistory, setShowCallHistory] = useState(false);
   const isGroup = chat.type === "group";
   const onlineCount = isGroup
     ? participants.filter((p) => p.online).length
@@ -116,6 +144,48 @@ const ChatConversationView = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {!isGroup && onStartCall && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                onClick={() => onStartCall("audio")}
+                disabled={isCallActive}
+                aria-label="Audio call"
+                title="Start audio call"
+              >
+                <Phone className="size-4" />
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                onClick={() => onStartCall("video")}
+                disabled={isCallActive}
+                aria-label="Video call"
+                title="Start video call"
+              >
+                <Video className="size-4" />
+              </Button>
+
+              <Button
+                type="button"
+                variant={showCallHistory ? "secondary" : "ghost"}
+                size="icon"
+                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                onClick={() => setShowCallHistory((prev) => !prev)}
+                aria-label="Call history"
+                title="Call history"
+              >
+                <History className="size-4" />
+              </Button>
+            </>
+          )}
+
           {isGroup && onOpenGroupDetails && (
             <Button
               type="button"
@@ -147,6 +217,84 @@ const ChatConversationView = ({
           </Button>
         </div>
       </header>
+
+      {/* Call History Drawer */}
+      {!isGroup && showCallHistory && (
+        <div className="max-h-56 shrink-0 overflow-y-auto border-b bg-muted/30 px-5 py-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Call History ({calls.length})
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6 cursor-pointer"
+              onClick={() => setShowCallHistory(false)}
+              aria-label="Close call history"
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+
+          {calls.length === 0 ? (
+            <p className="py-3 text-center text-xs text-muted-foreground">
+              No calls yet in this conversation.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {calls.map((call) => {
+                const isOutgoing = call.callerId === currentUserId;
+                const isMissed =
+                  call.status === "missed" ||
+                  call.status === "rejected" ||
+                  call.status === "busy";
+                const durationLabel = formatCallDuration(call.durationSeconds);
+
+                return (
+                  <div
+                    key={call.id}
+                    className="flex items-center justify-between rounded-lg border bg-background px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {isMissed ? (
+                        <PhoneMissed className="size-4 text-destructive" />
+                      ) : isOutgoing ? (
+                        <PhoneOutgoing className="size-4 text-emerald-600" />
+                      ) : (
+                        <PhoneIncoming className="size-4 text-sky-600" />
+                      )}
+
+                      <div>
+                        <p className="font-medium capitalize">
+                          {isOutgoing ? "Outgoing" : "Incoming"} {call.callType}{" "}
+                          call
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {new Date(call.createdAt).toLocaleString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                          {durationLabel ? ` • ${durationLabel}` : ""}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Badge
+                      variant={isMissed ? "destructive" : "secondary"}
+                      className="capitalize text-[10px]"
+                    >
+                      {call.status}
+                    </Badge>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Messages */}
       <ChatMessageList

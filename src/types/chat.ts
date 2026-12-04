@@ -85,6 +85,54 @@ export type SendMessageInput = {
   replyToId?: string;
 };
 
+export type CallType = "audio" | "video";
+
+export type CallStatus =
+  | "ringing"
+  | "accepted"
+  | "completed"
+  | "missed"
+  | "rejected"
+  | "cancelled"
+  | "failed"
+  | "busy";
+
+export type CallUiState =
+  | "idle"
+  | "calling"
+  | "ringing"
+  | "connecting"
+  | "connected"
+  | "ended";
+
+export type CallParticipantProfile = {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl: string | null;
+};
+
+export type CallRecord = {
+  id: string;
+  conversationId: string;
+  callerId: string;
+  receiverId: string;
+  callType: CallType;
+  status: CallStatus;
+  startedAt: string | null;
+  endedAt: string | null;
+  durationSeconds: number;
+  createdAt: string;
+  caller?: CallParticipantProfile;
+  receiver?: CallParticipantProfile;
+};
+
+export type IceServerConfig = {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+};
+
 export type RightPannelProps = {
   currentUser: AuthUser;
   onNewChat: () => void;
@@ -125,6 +173,9 @@ export type ChatConversationViewProps = {
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onTypingChange?: (isTyping: boolean) => void;
   onOpenGroupDetails?: () => void;
+  onStartCall?: (callType: CallType) => void;
+  isCallActive?: boolean;
+  calls?: CallRecord[];
 };
 
 export type ChatMessageInputProps = {

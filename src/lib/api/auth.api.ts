@@ -12,6 +12,13 @@ type LogoutResponse = {
   message: string;
 };
 
+type SocketTokenResponse = {
+  success: boolean;
+  data: {
+    token: string;
+  };
+};
+
 export function getGoogleLoginUrl(): string {
   return `${API_BASE_URL}/auth/google`;
 }
@@ -28,6 +35,7 @@ export async function getCurrentAuthUser(): Promise<{
 }> {
   const response = await apiRequest<AuthMeResponse>("/auth/me", {
     method: "GET",
+    cache: "no-store",
   });
 
   if (response.csrfToken) {
@@ -38,6 +46,14 @@ export async function getCurrentAuthUser(): Promise<{
     user: response.data,
     csrfToken: response.csrfToken,
   };
+}
+
+export async function getSocketAuthToken(): Promise<string> {
+  const response = await apiRequest<SocketTokenResponse>("/auth/socket-token", {
+    method: "GET",
+    cache: "no-store",
+  });
+  return response.data.token;
 }
 
 export async function logout(): Promise<void> {
