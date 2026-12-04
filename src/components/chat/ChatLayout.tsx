@@ -201,7 +201,17 @@ const ChatLayout = () => {
       }
     };
 
-    const handleConnectError = () => {
+    const handleConnect = () => {
+      if (selectedChatIdRef.current) {
+        joinConversationRoom(selectedChatIdRef.current);
+      }
+    };
+
+    const handleConnectError = (err: Error) => {
+      const msg = err?.message?.toLowerCase() ?? "";
+      if (!msg.includes("auth") && !msg.includes("token")) {
+        return;
+      }
       void getSocketAuthToken()
         .then((token) => {
           if (!cancelled) {
@@ -519,6 +529,7 @@ const ChatLayout = () => {
       }
     };
 
+    socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_UPDATED, handleMessageUpdated);
@@ -539,6 +550,7 @@ const ChatLayout = () => {
 
     return () => {
       cancelled = true;
+      socket.off("connect", handleConnect);
       socket.off("connect_error", handleConnectError);
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
       socket.off(SOCKET_EVENTS.MESSAGE_UPDATED, handleMessageUpdated);
