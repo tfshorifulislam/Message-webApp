@@ -347,6 +347,9 @@ export type GroupCallJoinAckData = {
   summary: ActiveGroupCallSummary;
   existingParticipants: GroupCallParticipant[];
   self: GroupCallParticipant;
+  token: string;
+  livekitUrl: string;
+  roomName: string;
 };
 
 export type GroupCallParticipantJoinedPayload = {
@@ -401,7 +404,13 @@ export type GroupCallEndedPayload = {
 export function emitGroupCallStart(
   payload: { conversationId: string; callType: CallType },
   ack?: (
-    response: SocketAck<{ call: CallRecord; summary: ActiveGroupCallSummary }>
+    response: SocketAck<{
+      call: CallRecord;
+      summary: ActiveGroupCallSummary;
+      token: string;
+      livekitUrl: string;
+      roomName: string;
+    }>
   ) => void
 ): void {
   const socket = getSocket();

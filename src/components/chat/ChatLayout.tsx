@@ -1027,6 +1027,7 @@ const ChatLayout = () => {
         speakingUsers={groupCall.speakingUsers}
         isMuted={groupCall.isMuted}
         isCameraOff={groupCall.isCameraOff}
+        isIncomingVideoDisabled={groupCall.isIncomingVideoDisabled}
         isSwitchingCamera={groupCall.isSwitchingCamera}
         elapsedSeconds={groupCall.elapsedSeconds}
         endReason={groupCall.endReason}
@@ -1039,8 +1040,9 @@ const ChatLayout = () => {
         onDeclineIncoming={groupCall.declineIncomingGroupCall}
         onLeave={groupCall.leaveGroupCall}
         onEndForAll={groupCall.endGroupCallForAll}
-        onToggleMute={groupCall.toggleMute}
-        onToggleCamera={groupCall.toggleCamera}
+        onToggleMute={() => void groupCall.toggleMute()}
+        onToggleCamera={() => void groupCall.toggleCamera()}
+        onToggleIncomingVideo={() => void groupCall.toggleIncomingVideo()}
         onSwitchCamera={() => void groupCall.switchCamera()}
       />
     </div>

@@ -150,6 +150,7 @@ export type ActiveGroupCallSummary = {
   callId: string;
   conversationId: string;
   conversationName: string;
+  roomName?: string;
   callerId: string;
   callType: CallType;
   startedAt: string;

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Eye,
+  EyeOff,
   Loader2,
   Mic,
   MicOff,
@@ -36,6 +38,7 @@ type GroupCallOverlayProps = {
   speakingUsers: Record<string, boolean>;
   isMuted: boolean;
   isCameraOff: boolean;
+  isIncomingVideoDisabled: boolean;
   isSwitchingCamera: boolean;
   elapsedSeconds: number;
   endReason: string | null;
@@ -50,6 +53,7 @@ type GroupCallOverlayProps = {
   onEndForAll: () => void;
   onToggleMute: () => void;
   onToggleCamera: () => void;
+  onToggleIncomingVideo: () => void;
   onSwitchCamera: () => void;
 };
 
@@ -189,6 +193,7 @@ const GroupCallOverlay = ({
   speakingUsers,
   isMuted,
   isCameraOff,
+  isIncomingVideoDisabled,
   isSwitchingCamera,
   elapsedSeconds,
   endReason,
@@ -203,6 +208,7 @@ const GroupCallOverlay = ({
   onEndForAll,
   onToggleMute,
   onToggleCamera,
+  onToggleIncomingVideo,
   onSwitchCamera,
 }: GroupCallOverlayProps) => {
   const [speakerMuted, setSpeakerMuted] = useState(false);
@@ -388,6 +394,34 @@ const GroupCallOverlay = ({
                   <Loader2 className="size-5 animate-spin" />
                 ) : (
                   <RefreshCw className="size-5" />
+                )}
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onToggleIncomingVideo}
+                className={`size-12 cursor-pointer rounded-full border ${
+                  isIncomingVideoDisabled
+                    ? "border-amber-500/50 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
+                    : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                }`}
+                aria-label={
+                  isIncomingVideoDisabled
+                    ? "Enable incoming video"
+                    : "Disable incoming video to save bandwidth"
+                }
+                title={
+                  isIncomingVideoDisabled
+                    ? "Enable incoming video"
+                    : "Disable incoming video (save bandwidth)"
+                }
+              >
+                {isIncomingVideoDisabled ? (
+                  <EyeOff className="size-5" />
+                ) : (
+                  <Eye className="size-5" />
                 )}
               </Button>
             </>
