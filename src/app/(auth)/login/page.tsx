@@ -1,6 +1,7 @@
 "use client";
 
-import { MessageCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -10,25 +11,47 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { getCurrentAuthUser, loginWithGoogle } from "@/lib/api";
 import { GoogleIcon } from "@/lib/google.icon";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [authError, setAuthError] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get("error") === "oauth_denied"
+      ? "Google sign-in was cancelled. Please try again."
+      : null;
+  });
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    getCurrentAuthUser()
+      .then(() => {
+        if (!cancelled) {
+          router.replace("/");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCheckingAuth(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
   const handleGoogleLogin = () => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-
-    if (!apiUrl) {
-      console.error("NEXT_PUBLIC_API_URL is not configured");
-      return;
-    }
-
-    window.location.href = `${apiUrl}/api/auth/google`;
+    setAuthError(null);
+    loginWithGoogle();
   };
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-10">
-
       <div className="relative w-full max-w-md">
-
         <Card className="border-slate-200/80 shadow-xl shadow-slate-200/50">
           <CardHeader className="space-y-3 pb-6 pt-8 text-center">
             <CardTitle className="text-2xl font-bold tracking-tight">
@@ -42,14 +65,21 @@ export default function LoginPage() {
           </CardHeader>
 
           <CardContent className="space-y-6 pb-8">
+            {authError && (
+              <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-center text-xs text-destructive">
+                {authError}
+              </p>
+            )}
+
             <Button
               variant="outline"
               size="lg"
-              className="h-12 w-full gap-3 border-slate-300 font-medium hover:bg-slate-50 cursor-pointer"
+              className="h-12 w-full cursor-pointer gap-3 border-slate-300 font-medium hover:bg-slate-50"
               onClick={handleGoogleLogin}
+              disabled={checkingAuth}
             >
               <GoogleIcon />
-              Continue with Google
+              {checkingAuth ? "Checking session..." : "Continue with Google"}
             </Button>
 
             <p className="text-center text-xs leading-relaxed text-muted-foreground">
