@@ -1,11 +1,14 @@
 import { io, type Socket } from "socket.io-client";
 import type {
+  ActiveGroupCallSummary,
   CallParticipantProfile,
   CallRecord,
   CallType,
   Chat,
   ConversationParticipant,
   ConversationRole,
+  GroupCallConnectionStatus,
+  GroupCallParticipant,
   Message,
   MessageContentType,
   MessageStatus,
@@ -52,6 +55,19 @@ export const SOCKET_EVENTS = {
   CALL_ANSWER: "call:answer",
   CALL_ICE_CANDIDATE: "call:ice-candidate",
   CALL_PARTICIPANT_DISCONNECTED: "call:participant-disconnected",
+  GROUP_CALL_START: "group-call:start",
+  GROUP_CALL_INCOMING: "group-call:incoming",
+  GROUP_CALL_JOIN: "group-call:join",
+  GROUP_CALL_LEAVE: "group-call:leave",
+  GROUP_CALL_PARTICIPANT_JOINED: "group-call:participant-joined",
+  GROUP_CALL_PARTICIPANT_LEFT: "group-call:participant-left",
+  GROUP_CALL_OFFER: "group-call:offer",
+  GROUP_CALL_ANSWER: "group-call:answer",
+  GROUP_CALL_ICE_CANDIDATE: "group-call:ice-candidate",
+  GROUP_CALL_MUTE: "group-call:mute",
+  GROUP_CALL_CAMERA: "group-call:camera",
+  GROUP_CALL_END: "group-call:end",
+  GROUP_CALL_PARTICIPANT_UPDATE: "group-call:participant-update",
 } as const;
 
 export type SocketAck<T = unknown> = {
@@ -318,5 +334,167 @@ export function emitCallIceCandidate(
   const socket = getSocket();
   if (socket.connected) {
     socket.emit(SOCKET_EVENTS.CALL_ICE_CANDIDATE, { callId, candidate });
+  }
+}
+
+export type GroupCallIncomingPayload = {
+  call: CallRecord;
+  summary: ActiveGroupCallSummary;
+  caller: GroupCallParticipant;
+};
+
+export type GroupCallJoinAckData = {
+  summary: ActiveGroupCallSummary;
+  existingParticipants: GroupCallParticipant[];
+  self: GroupCallParticipant;
+};
+
+export type GroupCallParticipantJoinedPayload = {
+  callId: string;
+  conversationId: string;
+  participant: GroupCallParticipant;
+  summary: ActiveGroupCallSummary;
+};
+
+export type GroupCallParticipantLeftPayload = {
+  callId: string;
+  conversationId: string;
+  userId: string;
+  participants: GroupCallParticipant[];
+  summary: ActiveGroupCallSummary | null;
+};
+
+export type GroupCallParticipantUpdatePayload = {
+  callId: string;
+  conversationId: string;
+  participant?: GroupCallParticipant;
+  summary: ActiveGroupCallSummary | null;
+};
+
+export type GroupCallRelaySdpPayload = {
+  callId: string;
+  fromUserId: string;
+  sdp: RTCSessionDescriptionInit;
+};
+
+export type GroupCallRelayIcePayload = {
+  callId: string;
+  fromUserId: string;
+  candidate: RTCIceCandidateInit;
+};
+
+export type GroupCallMediaTogglePayload = {
+  callId: string;
+  userId: string;
+  isMuted?: boolean;
+  isCameraOff?: boolean;
+  participant: GroupCallParticipant;
+};
+
+export type GroupCallEndedPayload = {
+  callId: string;
+  conversationId: string;
+  call?: CallRecord;
+  endedBy: string;
+};
+
+export function emitGroupCallStart(
+  payload: { conversationId: string; callType: CallType },
+  ack?: (
+    response: SocketAck<{ call: CallRecord; summary: ActiveGroupCallSummary }>
+  ) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.GROUP_CALL_START, payload, ack);
+}
+
+export function emitGroupCallJoin(
+  payload: { callId?: string; conversationId?: string },
+  ack?: (response: SocketAck<GroupCallJoinAckData>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.GROUP_CALL_JOIN, payload, ack);
+}
+
+export function emitGroupCallLeave(
+  callId: string,
+  ack?: (response: SocketAck<unknown>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.GROUP_CALL_LEAVE, { callId }, ack);
+}
+
+export function emitGroupCallEnd(
+  callId: string,
+  ack?: (response: SocketAck<CallRecord>) => void
+): void {
+  const socket = getSocket();
+  socket.emit(SOCKET_EVENTS.GROUP_CALL_END, { callId }, ack);
+}
+
+export function emitGroupCallOffer(
+  callId: string,
+  targetUserId: string,
+  sdp: RTCSessionDescriptionInit
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_CALL_OFFER, { callId, targetUserId, sdp });
+  }
+}
+
+export function emitGroupCallAnswer(
+  callId: string,
+  targetUserId: string,
+  sdp: RTCSessionDescriptionInit
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_CALL_ANSWER, { callId, targetUserId, sdp });
+  }
+}
+
+export function emitGroupCallIceCandidate(
+  callId: string,
+  targetUserId: string,
+  candidate: RTCIceCandidateInit
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_CALL_ICE_CANDIDATE, {
+      callId,
+      targetUserId,
+      candidate,
+    });
+  }
+}
+
+export function emitGroupCallMute(callId: string, isMuted: boolean): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_CALL_MUTE, { callId, isMuted });
+  }
+}
+
+export function emitGroupCallCamera(callId: string, isCameraOff: boolean): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_CALL_CAMERA, { callId, isCameraOff });
+  }
+}
+
+export function emitGroupCallParticipantUpdate(
+  callId: string,
+  patch: {
+    connectionStatus?: GroupCallConnectionStatus;
+    isSpeaking?: boolean;
+  }
+): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.GROUP_CALL_PARTICIPANT_UPDATE, {
+      callId,
+      ...patch,
+    });
   }
 }

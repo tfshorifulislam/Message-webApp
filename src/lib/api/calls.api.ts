@@ -1,4 +1,9 @@
-import type { CallRecord, IceServerConfig, PaginationMeta } from "@/types/chat";
+import type {
+  ActiveGroupCallSummary,
+  CallRecord,
+  IceServerConfig,
+  PaginationMeta,
+} from "@/types/chat";
 import { apiRequest } from "./client";
 
 type IceServersResponse = {
@@ -19,6 +24,16 @@ export async function getIceServers(): Promise<IceServerConfig[]> {
     method: "GET",
   });
   return response.data.iceServers;
+}
+
+export async function getActiveGroupCalls(): Promise<ActiveGroupCallSummary[]> {
+  const response = await apiRequest<{
+    success: boolean;
+    data: ActiveGroupCallSummary[];
+  }>("/calls/group/active", {
+    method: "GET",
+  });
+  return response.data;
 }
 
 export async function getConversationCalls(

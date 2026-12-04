@@ -58,6 +58,8 @@ const ChatConversationView = ({
   onTypingChange,
   onOpenGroupDetails,
   onStartCall,
+  onJoinGroupCall,
+  activeGroupCall = null,
   isCallActive = false,
   calls = [],
   onBack,
@@ -162,7 +164,7 @@ const ChatConversationView = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-          {!isGroup && onStartCall && (
+          {onStartCall && (
             <>
               <Button
                 type="button"
@@ -170,9 +172,15 @@ const ChatConversationView = ({
                 size="icon"
                 className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
                 onClick={() => onStartCall("audio")}
-                disabled={isCallActive}
+                disabled={isCallActive || Boolean(isGroup && activeGroupCall)}
                 aria-label="Audio call"
-                title="Start audio call"
+                title={
+                  isGroup && activeGroupCall
+                    ? "Group call already active"
+                    : isGroup
+                      ? "Start group audio call"
+                      : "Start audio call"
+                }
               >
                 <Phone className="size-4" />
               </Button>
@@ -183,9 +191,15 @@ const ChatConversationView = ({
                 size="icon"
                 className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
                 onClick={() => onStartCall("video")}
-                disabled={isCallActive}
+                disabled={isCallActive || Boolean(isGroup && activeGroupCall)}
                 aria-label="Video call"
-                title="Start video call"
+                title={
+                  isGroup && activeGroupCall
+                    ? "Group call already active"
+                    : isGroup
+                      ? "Start group video call"
+                      : "Start video call"
+                }
               >
                 <Video className="size-4" />
               </Button>
@@ -236,8 +250,35 @@ const ChatConversationView = ({
         </div>
       </header>
 
+      {/* Active Group Call Banner */}
+      {isGroup && activeGroupCall && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-emerald-500/10 px-4 py-2 text-xs sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex size-2 shrink-0 rounded-full bg-emerald-500" />
+            <span className="font-medium text-emerald-700 dark:text-emerald-300">
+              Ongoing group {activeGroupCall.callType} call
+            </span>
+            <span className="text-muted-foreground">
+              • {activeGroupCall.participantCount} participant
+              {activeGroupCall.participantCount === 1 ? "" : "s"}
+            </span>
+          </div>
+          {onJoinGroupCall && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isCallActive}
+              onClick={() => onJoinGroupCall(activeGroupCall.callId)}
+              className="h-7 cursor-pointer rounded-full bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-500"
+            >
+              Join Call
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* Call History Drawer */}
-      {!isGroup && showCallHistory && (
+      {showCallHistory && (
         <div className="max-h-56 shrink-0 overflow-y-auto border-b bg-muted/30 px-5 py-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

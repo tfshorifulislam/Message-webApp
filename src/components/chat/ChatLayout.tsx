@@ -11,7 +11,9 @@ import ChatConversationView from "./ChatConversationView";
 import CreateGroupModal from "./CreateGroupModal";
 import GroupDetailsModal from "./GroupDetailsModal";
 import CallOverlay from "./CallOverlay";
+import GroupCallOverlay from "./GroupCallOverlay";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
+import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 
 import {
   ApiError,
@@ -124,12 +126,24 @@ const ChatLayout = () => {
     onCallRecordFinalized: handleCallRecordFinalized,
   });
 
+  const groupCall = useGroupWebRTCCall({
+    currentUserId: currentUser?.id ?? null,
+    onCallRecordFinalized: handleCallRecordFinalized,
+  });
+
   useEffect(() => {
     if (webRtcCall.callError && webRtcCall.callState === "idle") {
       setErrorBanner(webRtcCall.callError);
       webRtcCall.clearCallError();
     }
   }, [webRtcCall]);
+
+  useEffect(() => {
+    if (groupCall.callError && groupCall.groupCallState === "idle") {
+      setErrorBanner(groupCall.callError);
+      groupCall.clearCallError();
+    }
+  }, [groupCall]);
 
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?.id ?? null;
@@ -797,7 +811,12 @@ const ChatLayout = () => {
   };
 
   const handleStartCall = (callType: CallType) => {
-    if (!selectedChat || selectedChat.type !== "private" || !selectedChat.participant) {
+    if (!selectedChat) return;
+    if (selectedChat.type === "group") {
+      void groupCall.startGroupCall(selectedChat.id, callType);
+      return;
+    }
+    if (!selectedChat.participant) {
       return;
     }
     void webRtcCall.startCall(selectedChat.id, callType, {
@@ -890,7 +909,16 @@ const ChatLayout = () => {
               onTypingChange={handleTypingChange}
               onOpenGroupDetails={() => setGroupDetailsOpen(true)}
               onStartCall={handleStartCall}
-              isCallActive={webRtcCall.callState !== "idle"}
+              onJoinGroupCall={(callId) => void groupCall.joinGroupCall({ callId })}
+              activeGroupCall={
+                selectedChat.type === "group"
+                  ? (groupCall.activeCallsByConversation[selectedChat.id] ?? null)
+                  : null
+              }
+              isCallActive={
+                webRtcCall.callState !== "idle" ||
+                groupCall.groupCallState !== "idle"
+              }
               calls={callsByConversation[selectedChat.id] ?? []}
               onBack={() => {
                 setSelectedChat(null);
@@ -985,6 +1013,35 @@ const ChatLayout = () => {
         onToggleMute={webRtcCall.toggleMute}
         onToggleCamera={webRtcCall.toggleCamera}
         onSwitchCamera={() => void webRtcCall.switchCamera()}
+      />
+
+      {/* Group Audio/Video Call Overlay */}
+      <GroupCallOverlay
+        currentUserId={currentUser.id}
+        groupCallState={groupCall.groupCallState}
+        activeGroupCall={groupCall.activeGroupCall}
+        incomingGroupCall={groupCall.incomingGroupCall}
+        participants={groupCall.participants}
+        localStream={groupCall.localStream}
+        remoteStreams={groupCall.remoteStreams}
+        speakingUsers={groupCall.speakingUsers}
+        isMuted={groupCall.isMuted}
+        isCameraOff={groupCall.isCameraOff}
+        isSwitchingCamera={groupCall.isSwitchingCamera}
+        elapsedSeconds={groupCall.elapsedSeconds}
+        endReason={groupCall.endReason}
+        callError={groupCall.callError}
+        videoQuality={groupCall.videoQuality}
+        audioOutputDevices={groupCall.audioOutputDevices}
+        selectedAudioOutputId={groupCall.selectedAudioOutputId}
+        onSelectAudioOutput={groupCall.setSelectedAudioOutputId}
+        onJoinIncoming={(callId) => void groupCall.joinGroupCall({ callId })}
+        onDeclineIncoming={groupCall.declineIncomingGroupCall}
+        onLeave={groupCall.leaveGroupCall}
+        onEndForAll={groupCall.endGroupCallForAll}
+        onToggleMute={groupCall.toggleMute}
+        onToggleCamera={groupCall.toggleCamera}
+        onSwitchCamera={() => void groupCall.switchCamera()}
       />
     </div>
   );

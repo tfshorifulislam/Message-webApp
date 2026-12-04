@@ -116,9 +116,10 @@ export type CallRecord = {
   id: string;
   conversationId: string;
   callerId: string;
-  receiverId: string;
+  receiverId: string | null;
   callType: CallType;
   status: CallStatus;
+  isGroup?: boolean;
   startedAt: string | null;
   endedAt: string | null;
   durationSeconds: number;
@@ -126,6 +127,42 @@ export type CallRecord = {
   caller?: CallParticipantProfile;
   receiver?: CallParticipantProfile;
 };
+
+export type GroupCallConnectionStatus =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "disconnected";
+
+export type GroupCallParticipant = {
+  userId: string;
+  name: string;
+  username: string;
+  avatarUrl: string | null;
+  isMuted: boolean;
+  isCameraOff: boolean;
+  isSpeaking?: boolean;
+  connectionStatus: GroupCallConnectionStatus;
+  joinedAt: string;
+};
+
+export type ActiveGroupCallSummary = {
+  callId: string;
+  conversationId: string;
+  conversationName: string;
+  callerId: string;
+  callType: CallType;
+  startedAt: string;
+  participantCount: number;
+  participants: GroupCallParticipant[];
+};
+
+export type GroupCallUiState =
+  | "idle"
+  | "ringing"
+  | "connecting"
+  | "connected"
+  | "ended";
 
 export type IceServerConfig = {
   urls: string | string[];
@@ -174,6 +211,8 @@ export type ChatConversationViewProps = {
   onTypingChange?: (isTyping: boolean) => void;
   onOpenGroupDetails?: () => void;
   onStartCall?: (callType: CallType) => void;
+  onJoinGroupCall?: (callId: string) => void;
+  activeGroupCall?: ActiveGroupCallSummary | null;
   isCallActive?: boolean;
   calls?: CallRecord[];
   onBack?: () => void;

@@ -43,4 +43,8 @@ export {
   type CreateGroupInput,
   type UpdateGroupInput,
 } from "./groups.api";
-export { getConversationCalls, getIceServers } from "./calls.api";
+export {
+  getActiveGroupCalls,
+  getConversationCalls,
+  getIceServers,
+} from "./calls.api";
