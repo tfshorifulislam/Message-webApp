@@ -327,6 +327,15 @@ export function useGroupWebRTCCall({
       callType: CallType;
       summary: ActiveGroupCallSummary;
     }) => {
+      const cleanUrl = input.livekitUrl?.trim();
+      const cleanToken = input.token?.trim();
+      if (!cleanUrl || (!cleanUrl.startsWith("wss://") && !cleanUrl.startsWith("ws://"))) {
+        throw new Error("Invalid LiveKit server URL received from backend");
+      }
+      if (!cleanToken || cleanToken.split(".").length !== 3) {
+        throw new Error("Invalid LiveKit access token received from backend");
+      }
+
       await disconnectRoom();
 
       const room = new Room({
@@ -431,7 +440,7 @@ export function useGroupWebRTCCall({
         }
       });
 
-      await room.connect(input.livekitUrl, input.token);
+      await room.connect(cleanUrl, cleanToken);
 
       // Enable microphone
       await room.localParticipant.setMicrophoneEnabled(true);
