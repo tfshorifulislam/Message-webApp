@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatMessageListProps, Message } from "@/types/chat";
-import { cn } from "@/lib/utils";
+import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 function dateKey(iso: string): string {
   const date = new Date(iso);
@@ -257,7 +257,12 @@ const ChatMessageList = ({
   if (isLoading) {
     return (
       <div className="chat-canvas min-h-0 flex-1 overflow-hidden">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 sm:p-6">
+        <div
+          className={cn(
+            CHAT_CONTENT_CONTAINER_CLASS,
+            "flex flex-col gap-4 py-4 sm:py-6"
+          )}
+        >
           {[0, 1, 2, 3, 4, 5].map((item) => {
             const isMine = item % 2 === 1;
             return (
@@ -303,7 +308,12 @@ const ChatMessageList = ({
         onScroll={handleScroll}
         className="custom-scrollbar chat-canvas h-full overflow-y-auto overscroll-contain"
       >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-1 px-3 py-4 sm:px-6">
+        <div
+          className={cn(
+            CHAT_CONTENT_CONTAINER_CLASS,
+            "flex flex-col gap-1 py-4"
+          )}
+        >
           {hasOlderMessages && (
             <div className="flex justify-center pb-2">
               <Button
