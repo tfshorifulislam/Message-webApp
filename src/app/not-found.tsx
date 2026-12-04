@@ -45,8 +45,8 @@ const NotFound = () => {
 
         {/* Description */}
         <p className="mt-4 max-w-sm text-sm leading-7 text-muted-foreground sm:text-base">
-          Oops! The page you're looking for doesn't exist or may have been
-          moved. Let's get you back to your conversations.
+          Oops! The page you&apos;re looking for doesn&apos;t exist or may have
+          been moved. Let&apos;s get you back to your conversations.
         </p>
 
         {/* Actions */}

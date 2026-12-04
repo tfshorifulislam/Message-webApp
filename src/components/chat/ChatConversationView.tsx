@@ -5,7 +5,7 @@ import {
   ArrowLeft,
   History,
   Info,
-  LockKeyhole,
+  MoreVertical,
   Phone,
   PhoneIncoming,
   PhoneMissed,
@@ -19,9 +19,18 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import ChatMessageList from "./ChatMessageList";
 import ChatMessageInput from "./ChatMessageInput";
 import { ChatConversationViewProps } from "@/types/chat";
+import { cn } from "@/lib/utils";
 
 function formatCallDuration(seconds: number): string {
   if (!seconds || seconds <= 0) return "";
@@ -63,24 +72,28 @@ const ChatConversationView = ({
   isCallActive = false,
   calls = [],
   onBack,
+  hasOlderMessages = false,
+  isLoadingOlder = false,
+  onLoadOlder,
 }: ChatConversationViewProps) => {
   const [showCallHistory, setShowCallHistory] = useState(false);
   const isGroup = chat.type === "group";
   const onlineCount = isGroup
     ? participants.filter((p) => p.online).length
     : 0;
-  const memberCount = isGroup
-    ? participants.length || chat.memberCount
-    : 0;
+  const memberCount = isGroup ? participants.length || chat.memberCount : 0;
+  const avatarUrl = chat.avatar ?? chat.participant?.avatarUrl ?? null;
 
   let statusText = "";
   if (isTyping) {
     statusText =
       isGroup && typingUserNames.length > 0
-        ? `${typingUserNames.join(", ")} typing...`
-        : "typing...";
+        ? `${typingUserNames.join(", ")} typing`
+        : "typing";
   } else if (isGroup) {
-    statusText = `${memberCount} members${onlineCount > 0 ? `, ${onlineCount} online` : ""}`;
+    statusText = `${memberCount} member${memberCount === 1 ? "" : "s"}${
+      onlineCount > 0 ? ` · ${onlineCount} online` : ""
+    }`;
   } else {
     statusText = chat.online
       ? "Online"
@@ -96,10 +109,12 @@ const ChatConversationView = ({
         : chat.name
     : null;
 
+  const callActionDisabled = isCallActive || Boolean(isGroup && activeGroupCall);
+
   return (
-    <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+    <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
       {/* Header */}
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-2.5 pt-[env(safe-area-inset-top)] pb-2 sm:min-h-16 sm:px-5 sm:py-2">
+      <header className="flex min-h-16 shrink-0 items-center justify-between gap-2 border-b bg-surface/95 px-2.5 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur supports-[backdrop-filter]:bg-surface/85 sm:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {onBack && (
             <Button
@@ -108,55 +123,77 @@ const ChatConversationView = ({
               size="icon"
               className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:hidden"
               onClick={onBack}
-              aria-label="Back to chats"
-              title="Back to chats"
+              aria-label="Back to conversations"
+              title="Back to conversations"
             >
               <ArrowLeft className="size-5" />
             </Button>
           )}
 
-          {isGroup && (
-            <Avatar className="size-9 shrink-0 sm:size-10">
-              <AvatarImage src={chat.avatar ?? undefined} alt={chat.name} />
-              <AvatarFallback>
+          <div className="relative shrink-0">
+            <Avatar className="size-10">
+              <AvatarImage src={avatarUrl ?? undefined} alt={chat.name} />
+              <AvatarFallback
+                className={cn(
+                  "text-sm font-semibold",
+                  isGroup
+                    ? "bg-secondary/10 text-foreground dark:bg-white/10"
+                    : "bg-primary/20 text-foreground"
+                )}
+              >
                 {chat.name.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
-          )}
+            {isGroup ? (
+              <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-surface bg-secondary text-secondary-foreground">
+                <Users className="size-2.5" />
+              </span>
+            ) : (
+              <span
+                className={cn(
+                  "absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface",
+                  chat.online ? "bg-emerald-500" : "bg-muted-foreground/40"
+                )}
+              />
+            )}
+          </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              {isGroup && (
-                <Users className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              <h3 className="truncate text-sm font-semibold sm:text-base">
-                {chat.name}
-              </h3>
-            </div>
+            <h3 className="truncate text-[15px] font-bold leading-tight tracking-tight">
+              {chat.name}
+            </h3>
 
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              {chat.username && (
-                <span className="max-w-[120px] truncate text-xs text-muted-foreground sm:max-w-none">
-                  @{chat.username}
+            <div className="mt-0.5 flex items-center gap-1.5">
+              {isTyping ? (
+                <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="truncate">{statusText}</span>
+                  <span className="flex items-end gap-0.5" aria-hidden="true">
+                    {[0, 1, 2].map((dot) => (
+                      <span
+                        key={dot}
+                        className="typing-dot size-1 rounded-full bg-current"
+                        style={{ animationDelay: `${dot * 120}ms` }}
+                      />
+                    ))}
+                  </span>
                 </span>
-              )}
-
-              {statusText && (
+              ) : (
                 <span
-                  className={`truncate text-xs ${
-                    isTyping || (!isGroup && chat.online)
-                      ? "font-medium text-emerald-600"
+                  className={cn(
+                    "truncate text-xs",
+                    !isGroup && chat.online
+                      ? "font-medium text-emerald-600 dark:text-emerald-400"
                       : "text-muted-foreground"
-                  }`}
+                  )}
                 >
-                  {chat.username ? `• ${statusText}` : statusText}
-                </span>
-              )}
-
-              {!isGroup && (
-                <span className="hidden items-center gap-1 text-xs text-emerald-600 sm:flex">
-                  <LockKeyhole className="size-3" />
-                  Encrypted
+                  {!isGroup && chat.online ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="size-1.5 rounded-full bg-emerald-500" />
+                      Online
+                    </span>
+                  ) : (
+                    statusText || `@${chat.username}`
+                  )}
                 </span>
               )}
             </div>
@@ -170,10 +207,10 @@ const ChatConversationView = ({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:bg-primary/10 hover:text-foreground"
                 onClick={() => onStartCall("audio")}
-                disabled={isCallActive || Boolean(isGroup && activeGroupCall)}
-                aria-label="Audio call"
+                disabled={callActionDisabled}
+                aria-label={isGroup ? "Start group audio call" : "Start audio call"}
                 title={
                   isGroup && activeGroupCall
                     ? "Group call already active"
@@ -182,17 +219,17 @@ const ChatConversationView = ({
                       : "Start audio call"
                 }
               >
-                <Phone className="size-4" />
+                <Phone className="size-[18px]" />
               </Button>
 
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:bg-primary/10 hover:text-foreground"
                 onClick={() => onStartCall("video")}
-                disabled={isCallActive || Boolean(isGroup && activeGroupCall)}
-                aria-label="Video call"
+                disabled={callActionDisabled}
+                aria-label={isGroup ? "Start group video call" : "Start video call"}
                 title={
                   isGroup && activeGroupCall
                     ? "Group call already active"
@@ -201,19 +238,7 @@ const ChatConversationView = ({
                       : "Start video call"
                 }
               >
-                <Video className="size-4" />
-              </Button>
-
-              <Button
-                type="button"
-                variant={showCallHistory ? "secondary" : "ghost"}
-                size="icon"
-                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
-                onClick={() => setShowCallHistory((prev) => !prev)}
-                aria-label="Call history"
-                title="Call history"
-              >
-                <History className="size-4" />
+                <Video className="size-[18px]" />
               </Button>
             </>
           )}
@@ -223,12 +248,12 @@ const ChatConversationView = ({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              className="hidden size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
               onClick={onOpenGroupDetails}
               aria-label="Group details"
               title="Group details"
             >
-              <Info className="size-4" />
+              <Info className="size-[18px]" />
             </Button>
           )}
 
@@ -236,30 +261,93 @@ const ChatConversationView = ({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+            className="hidden size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
             onClick={() => void onTogglePin(chat.id, !chat.pinned)}
             aria-label={chat.pinned ? "Unpin conversation" : "Pin conversation"}
             title={chat.pinned ? "Unpin conversation" : "Pin conversation"}
           >
             {chat.pinned ? (
-              <PinOff className="size-4" />
+              <PinOff className="size-[18px]" />
             ) : (
-              <Pin className="size-4" />
+              <Pin className="size-[18px]" />
             )}
           </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                  aria-label="More actions"
+                  title="More actions"
+                />
+              }
+            >
+              <MoreVertical className="size-[18px]" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>Conversation</DropdownMenuLabel>
+              <DropdownMenuItem onClick={() => setShowCallHistory((prev) => !prev)}>
+                <History className="size-4" />
+                {showCallHistory ? "Hide call history" : "Call history"}
+              </DropdownMenuItem>
+              {isGroup && onOpenGroupDetails && (
+                <DropdownMenuItem onClick={onOpenGroupDetails}>
+                  <Info className="size-4" />
+                  Group details
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={() => void onTogglePin(chat.id, !chat.pinned)}
+              >
+                {chat.pinned ? (
+                  <PinOff className="size-4" />
+                ) : (
+                  <Pin className="size-4" />
+                )}
+                {chat.pinned ? "Unpin conversation" : "Pin conversation"}
+              </DropdownMenuItem>
+              {isGroup && onStartCall && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Calls</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    disabled={callActionDisabled}
+                    onClick={() => onStartCall("audio")}
+                  >
+                    <Phone className="size-4" />
+                    Start group audio call
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={callActionDisabled}
+                    onClick={() => onStartCall("video")}
+                  >
+                    <Video className="size-4" />
+                    Start group video call
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 
       {/* Active Group Call Banner */}
       {isGroup && activeGroupCall && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-emerald-500/10 px-4 py-2 text-xs sm:px-5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/30 bg-primary/10 px-4 py-2.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex size-2 shrink-0 rounded-full bg-emerald-500" />
-            <span className="font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="relative flex size-2.5 shrink-0">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
+            </span>
+            <span className="font-semibold text-foreground">
               Ongoing group {activeGroupCall.callType} call
             </span>
-            <span className="text-muted-foreground">
-              • {activeGroupCall.participantCount} participant
+            <span className="text-xs text-muted-foreground">
+              · {activeGroupCall.participantCount} participant
               {activeGroupCall.participantCount === 1 ? "" : "s"}
             </span>
           </div>
@@ -269,9 +357,10 @@ const ChatConversationView = ({
               size="sm"
               disabled={isCallActive}
               onClick={() => onJoinGroupCall(activeGroupCall.callId)}
-              className="h-7 cursor-pointer rounded-full bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-500"
+              className="h-8 cursor-pointer gap-1.5 rounded-full px-3.5 text-xs"
             >
-              Join Call
+              <Phone className="size-3.5" />
+              Join call
             </Button>
           )}
         </div>
@@ -279,16 +368,16 @@ const ChatConversationView = ({
 
       {/* Call History Drawer */}
       {showCallHistory && (
-        <div className="max-h-56 shrink-0 overflow-y-auto border-b bg-muted/30 px-5 py-3">
+        <div className="max-h-60 shrink-0 overflow-y-auto border-b bg-surface px-4 py-3 sm:px-5">
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Call History ({calls.length})
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Call history · {calls.length}
             </span>
             <Button
               type="button"
               variant="ghost"
-              size="icon"
-              className="size-6 cursor-pointer"
+              size="icon-sm"
+              className="size-7 cursor-pointer rounded-full"
               onClick={() => setShowCallHistory(false)}
               aria-label="Close call history"
             >
@@ -297,7 +386,7 @@ const ChatConversationView = ({
           </div>
 
           {calls.length === 0 ? (
-            <p className="py-3 text-center text-xs text-muted-foreground">
+            <p className="py-4 text-center text-xs text-muted-foreground">
               No calls yet in this conversation.
             </p>
           ) : (
@@ -313,16 +402,27 @@ const ChatConversationView = ({
                 return (
                   <div
                     key={call.id}
-                    className="flex items-center justify-between rounded-lg border bg-background px-3 py-2 text-xs"
+                    className="flex items-center justify-between rounded-xl border bg-background px-3 py-2 text-xs"
                   >
                     <div className="flex items-center gap-2.5">
-                      {isMissed ? (
-                        <PhoneMissed className="size-4 text-destructive" />
-                      ) : isOutgoing ? (
-                        <PhoneOutgoing className="size-4 text-emerald-600" />
-                      ) : (
-                        <PhoneIncoming className="size-4 text-sky-600" />
-                      )}
+                      <span
+                        className={cn(
+                          "flex size-8 items-center justify-center rounded-full",
+                          isMissed
+                            ? "bg-destructive/10 text-destructive"
+                            : isOutgoing
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                              : "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                        )}
+                      >
+                        {isMissed ? (
+                          <PhoneMissed className="size-4" />
+                        ) : isOutgoing ? (
+                          <PhoneOutgoing className="size-4" />
+                        ) : (
+                          <PhoneIncoming className="size-4" />
+                        )}
+                      </span>
 
                       <div>
                         <p className="font-medium capitalize">
@@ -336,7 +436,7 @@ const ChatConversationView = ({
                             hour: "numeric",
                             minute: "2-digit",
                           })}
-                          {durationLabel ? ` • ${durationLabel}` : ""}
+                          {durationLabel ? ` · ${durationLabel}` : ""}
                         </p>
                       </div>
                     </div>
@@ -357,6 +457,7 @@ const ChatConversationView = ({
 
       {/* Messages */}
       <ChatMessageList
+        key={chat.id}
         messages={messages}
         currentUserId={currentUserId}
         isGroup={isGroup}
@@ -365,6 +466,9 @@ const ChatConversationView = ({
         onEditMessage={onEditMessage}
         onDeleteMessage={onDeleteMessage}
         onReplyMessage={onReplyMessage}
+        hasOlderMessages={hasOlderMessages}
+        isLoadingOlder={isLoadingOlder}
+        onLoadOlder={onLoadOlder}
       />
 
       {/* Input */}

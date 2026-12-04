@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Eye,
   EyeOff,
@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { CallinkMark } from "@/components/brand/CallinkLogo";
 import type { GroupCallIncomingPayload } from "@/lib/socket";
 import type { VideoQualityProfile } from "@/lib/webrtc/adaptiveQuality";
 import type {
@@ -26,6 +27,7 @@ import type {
   GroupCallParticipant,
   GroupCallUiState,
 } from "@/types/chat";
+import { cn } from "@/lib/utils";
 
 type GroupCallOverlayProps = {
   currentUserId: string;
@@ -111,11 +113,12 @@ function ParticipantTile({
 
   return (
     <div
-      className={`relative flex aspect-video min-h-[160px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-zinc-900/90 p-4 transition-all ${
+      className={cn(
+        "relative flex aspect-video min-h-[150px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#101b22] transition-all",
         isSpeaking
-          ? "border-emerald-400 ring-2 ring-emerald-400/70"
+          ? "border-primary ring-2 ring-primary/60"
           : "border-white/10"
-      }`}
+      )}
     >
       {!isSelf && <audio ref={audioRef} autoPlay playsInline />}
 
@@ -125,29 +128,31 @@ function ParticipantTile({
           autoPlay
           playsInline
           muted={isSelf || speakerMuted}
-          className={`absolute inset-0 h-full w-full object-cover ${
+          className={cn(
+            "absolute inset-0 h-full w-full object-cover",
             isSelf ? "-scale-x-100" : ""
-          }`}
+          )}
         />
       ) : (
         <div className="flex flex-col items-center justify-center gap-2">
           <div
-            className={`rounded-full p-1 transition-all ${
-              isSpeaking ? "ring-4 ring-emerald-400/50" : ""
-            }`}
+            className={cn(
+              "rounded-full p-1 transition-all",
+              isSpeaking ? "ring-4 ring-primary/40" : ""
+            )}
           >
             <Avatar className="size-16 sm:size-20">
               <AvatarImage
                 src={participant.avatarUrl ?? undefined}
                 alt={participant.name}
               />
-              <AvatarFallback className="bg-zinc-800 text-lg text-white">
+              <AvatarFallback className="bg-white/10 text-lg text-white">
                 {participant.name.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
           </div>
           {isSpeaking && (
-            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+            <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
               Speaking
             </span>
           )}
@@ -157,7 +162,7 @@ function ParticipantTile({
       {/* Status & Name Bar */}
       <div className="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2 rounded-lg bg-black/55 px-2.5 py-1.5 text-xs text-white backdrop-blur-sm">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-medium">
+          <span className="truncate font-semibold">
             {participant.name} {isSelf ? "(You)" : ""}
           </span>
           {participant.connectionStatus !== "connected" && (
@@ -171,13 +176,66 @@ function ParticipantTile({
             <MicOff className="size-3.5 text-rose-400" />
           ) : (
             <Mic
-              className={`size-3.5 ${
-                isSpeaking ? "text-emerald-400" : "text-white/80"
-              }`}
+              className={cn(
+                "size-3.5",
+                isSpeaking ? "text-primary" : "text-white/80"
+              )}
             />
           )}
         </div>
       </div>
+
+      {isSpeaking && (
+        <span className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-semibold text-primary backdrop-blur-sm">
+          <span className="size-1.5 rounded-full bg-primary" />
+          Speaking
+        </span>
+      )}
+    </div>
+  );
+}
+
+function GroupControl({
+  label,
+  active,
+  muted,
+  disabled,
+  onClick,
+  children,
+  danger,
+}: {
+  label: string;
+  active?: boolean;
+  muted?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-1.5">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={label}
+        title={label}
+        className={cn(
+          "size-12 cursor-pointer rounded-full border text-white transition-colors",
+          danger
+            ? "border-rose-400/40 bg-rose-500 text-white hover:bg-rose-600"
+            : active || muted
+              ? "border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30"
+              : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+        )}
+      >
+        {children}
+      </Button>
+      <span className="hidden max-w-[76px] truncate text-[10px] font-medium text-white/60 sm:block">
+        {label}
+      </span>
     </div>
   );
 }
@@ -221,44 +279,55 @@ const GroupCallOverlay = ({
   if (groupCallState === "ringing" && incomingGroupCall) {
     const { summary, caller } = incomingGroupCall;
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-        <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-zinc-950 p-6 text-center text-white shadow-2xl">
-          <div className="mx-auto mb-3 flex size-16 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
-            {summary.callType === "video" ? (
-              <Video className="size-7" />
-            ) : (
-              <Phone className="size-7" />
-            )}
-          </div>
-          <p className="text-xs font-medium uppercase tracking-wider text-emerald-400">
-            Incoming Group {summary.callType === "video" ? "Video" : "Audio"}{" "}
-            Call
-          </p>
-          <h3 className="mt-1 text-lg font-semibold">
-            {summary.conversationName}
-          </h3>
-          <p className="mt-1 text-sm text-zinc-400">
-            Started by {caller.name} • {summary.participantCount} in call
-          </p>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+        <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-[#17232c] text-center text-white shadow-2xl">
+          <div className="relative px-6 pb-6 pt-8">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 left-1/2 size-48 -translate-x-1/2 rounded-full bg-primary/15 blur-3xl"
+            />
+            <div className="relative mx-auto mb-4 flex size-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
+              {summary.callType === "video" ? (
+                <Video className="size-7" />
+              ) : (
+                <Phone className="size-7" />
+              )}
+            </div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+              Incoming group {summary.callType === "video" ? "video" : "audio"}{" "}
+              call
+            </p>
+            <h3 className="mt-1.5 text-lg font-bold">
+              {summary.conversationName}
+            </h3>
+            <p className="mt-1 text-sm text-white/60">
+              Started by {caller.name} · {summary.participantCount} in call
+            </p>
 
-          <div className="mt-6 flex items-center justify-center gap-4">
-            <Button
-              type="button"
-              variant="destructive"
-              className="h-12 flex-1 cursor-pointer rounded-full"
-              onClick={onDeclineIncoming}
-            >
-              <PhoneOff className="mr-2 size-4" />
-              Decline
-            </Button>
-            <Button
-              type="button"
-              className="h-12 flex-1 cursor-pointer rounded-full bg-emerald-600 text-white hover:bg-emerald-500"
-              onClick={() => onJoinIncoming(summary.callId)}
-            >
-              <Phone className="mr-2 size-4" />
-              Join
-            </Button>
+            <div className="mt-7 flex items-center justify-center gap-8">
+              <div className="flex flex-col items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={onDeclineIncoming}
+                  className="size-14 cursor-pointer rounded-full bg-rose-500 text-white shadow-lg hover:bg-rose-600"
+                  aria-label="Decline group call"
+                >
+                  <PhoneOff className="size-6" />
+                </Button>
+                <span className="text-xs text-white/60">Decline</span>
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={() => onJoinIncoming(summary.callId)}
+                  className="size-14 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90"
+                  aria-label="Join group call"
+                >
+                  <Phone className="size-6" />
+                </Button>
+                <span className="text-xs text-white/60">Join</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -277,49 +346,61 @@ const GroupCallOverlay = ({
           : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-6xl";
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950 text-white">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#0d161d] text-white">
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3 sm:px-6">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="truncate text-base font-semibold sm:text-lg">
-              {activeGroupCall?.conversationName || "Group Call"}
-            </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs">
-              <Users className="size-3" />
-              {participants.length}
-            </span>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <CallinkMark className="size-9 rounded-xl" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-base font-bold sm:text-lg">
+                {activeGroupCall?.conversationName || "Group call"}
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium">
+                <Users className="size-3" />
+                {participants.length}
+              </span>
+            </div>
+            <p className="text-xs text-white/50">
+              {groupCallState === "connecting"
+                ? "Connecting..."
+                : groupCallState === "ended"
+                  ? endReason || "Call ended"
+                  : `${isVideoCall ? "Video" : "Audio"} call · ${formatDuration(
+                      elapsedSeconds
+                    )}`}
+            </p>
           </div>
-          <p className="text-xs text-zinc-400">
-            {groupCallState === "connecting"
-              ? "Connecting..."
-              : groupCallState === "ended"
-                ? endReason || "Call ended"
-                : `${isVideoCall ? "Video" : "Audio"} call • ${formatDuration(
-                    elapsedSeconds
-                  )}`}
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
           {isVideoCall && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-xs text-zinc-200">
-              <Wifi className="size-3.5 text-emerald-400" />
-              {videoQuality.label}
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs",
+                videoQuality.level === "critical"
+                  ? "bg-rose-500/20 text-rose-200"
+                  : "bg-white/10 text-white/70"
+              )}
+            >
+              <Wifi className="size-3.5 text-primary" />
+              {videoQuality.level === "critical"
+                ? "Weak network"
+                : videoQuality.label}
             </span>
           )}
         </div>
       </header>
 
       {callError && (
-        <div className="mx-4 mt-3 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-center text-xs text-rose-200 sm:mx-6">
+        <div className="mx-4 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-center text-xs text-rose-200 sm:mx-6">
           {callError}
         </div>
       )}
 
       {/* Participant Grid */}
-      <main className="flex flex-1 items-center justify-center overflow-y-auto p-4 sm:p-6">
-        <div className={`grid w-full gap-3 sm:gap-4 ${gridColsClass}`}>
+      <main className="custom-scrollbar flex flex-1 items-center justify-center overflow-y-auto p-4 sm:p-6">
+        <div className={cn("grid w-full gap-3 sm:gap-4", gridColsClass)}>
           {participants.map((p) => {
             const isSelf = p.userId === currentUserId;
             const stream = isSelf ? localStream : remoteStreams[p.userId] ?? null;
@@ -340,145 +421,104 @@ const GroupCallOverlay = ({
       </main>
 
       {/* Controls */}
-      <footer className="border-t border-white/10 bg-zinc-950/90 px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-center gap-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
+      <footer className="shrink-0 border-t border-white/10 bg-[#0d161d]/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-start justify-center gap-3 sm:gap-5">
+          <GroupControl
+            label={isMuted ? "Unmute" : "Mute"}
+            muted={isMuted}
             onClick={onToggleMute}
-            className={`size-12 cursor-pointer rounded-full border ${
-              isMuted
-                ? "border-rose-500/50 bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
-                : "border-white/15 bg-white/10 text-white hover:bg-white/20"
-            }`}
-            aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
-            title={isMuted ? "Unmute" : "Mute"}
           >
             {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-          </Button>
+          </GroupControl>
 
           {isVideoCall && (
             <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
+              <GroupControl
+                label={isCameraOff ? "Camera on" : "Camera off"}
+                muted={isCameraOff}
                 onClick={onToggleCamera}
-                className={`size-12 cursor-pointer rounded-full border ${
-                  isCameraOff
-                    ? "border-rose-500/50 bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
-                    : "border-white/15 bg-white/10 text-white hover:bg-white/20"
-                }`}
-                aria-label={isCameraOff ? "Turn camera on" : "Turn camera off"}
-                title={isCameraOff ? "Camera on" : "Camera off"}
               >
                 {isCameraOff ? (
                   <VideoOff className="size-5" />
                 ) : (
                   <Video className="size-5" />
                 )}
-              </Button>
+              </GroupControl>
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onSwitchCamera}
+              <GroupControl
+                label="Switch camera"
                 disabled={isCameraOff || isSwitchingCamera}
-                className="size-12 cursor-pointer rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
-                aria-label="Switch camera"
-                title="Switch front/back camera"
+                onClick={onSwitchCamera}
               >
                 {isSwitchingCamera ? (
                   <Loader2 className="size-5 animate-spin" />
                 ) : (
                   <RefreshCw className="size-5" />
                 )}
-              </Button>
+              </GroupControl>
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
+              <GroupControl
+                label={
+                  isIncomingVideoDisabled ? "Show video" : "Hide video"
+                }
+                muted={isIncomingVideoDisabled}
                 onClick={onToggleIncomingVideo}
-                className={`size-12 cursor-pointer rounded-full border ${
-                  isIncomingVideoDisabled
-                    ? "border-amber-500/50 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
-                    : "border-white/15 bg-white/10 text-white hover:bg-white/20"
-                }`}
-                aria-label={
-                  isIncomingVideoDisabled
-                    ? "Enable incoming video"
-                    : "Disable incoming video to save bandwidth"
-                }
-                title={
-                  isIncomingVideoDisabled
-                    ? "Enable incoming video"
-                    : "Disable incoming video (save bandwidth)"
-                }
               >
                 {isIncomingVideoDisabled ? (
                   <EyeOff className="size-5" />
                 ) : (
                   <Eye className="size-5" />
                 )}
-              </Button>
+              </GroupControl>
             </>
           )}
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
+          <GroupControl
+            label={speakerMuted ? "Unmute speaker" : "Mute speaker"}
+            muted={speakerMuted}
             onClick={() => setSpeakerMuted((prev) => !prev)}
-            className={`size-12 cursor-pointer rounded-full border ${
-              speakerMuted
-                ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
-                : "border-white/15 bg-white/10 text-white hover:bg-white/20"
-            }`}
-            aria-label={speakerMuted ? "Unmute speaker" : "Mute speaker"}
-            title={speakerMuted ? "Unmute speaker" : "Mute speaker"}
           >
             {speakerMuted ? (
               <VolumeX className="size-5" />
             ) : (
               <Volume2 className="size-5" />
             )}
-          </Button>
+          </GroupControl>
 
           {audioOutputDevices.length > 1 && (
-            <select
-              value={selectedAudioOutputId}
-              onChange={(e) => onSelectAudioOutput(e.target.value)}
-              aria-label="Audio output device"
-              className="h-10 max-w-[160px] rounded-full border border-white/15 bg-zinc-900 px-3 text-xs text-white outline-none"
-            >
-              {audioOutputDevices.map((device) => (
-                <option key={device.deviceId} value={device.deviceId}>
-                  {device.label || "Speaker"}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-col items-center gap-1.5">
+              <select
+                value={selectedAudioOutputId}
+                onChange={(e) => onSelectAudioOutput(e.target.value)}
+                aria-label="Audio output device"
+                className="h-12 max-w-[150px] cursor-pointer rounded-full border border-white/15 bg-white/10 px-3 text-xs text-white outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              >
+                {audioOutputDevices.map((device) => (
+                  <option
+                    key={device.deviceId}
+                    value={device.deviceId}
+                    className="bg-[#17232c]"
+                  >
+                    {device.label || "Speaker"}
+                  </option>
+                ))}
+              </select>
+              <span className="hidden text-[10px] font-medium text-white/60 sm:block">
+                Speaker
+              </span>
+            </div>
           )}
 
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={onLeave}
-            className="h-12 cursor-pointer rounded-full px-5"
-            aria-label="Leave call"
-          >
-            <PhoneOff className="mr-2 size-4" />
-            Leave
-          </Button>
+          <GroupControl label="Leave" danger onClick={onLeave}>
+            <PhoneOff className="size-5" />
+          </GroupControl>
 
           {isHost && participants.length > 1 && (
             <Button
               type="button"
               variant="outline"
               onClick={onEndForAll}
-              className="h-12 cursor-pointer rounded-full border-rose-500/50 bg-rose-950/50 px-4 text-xs text-rose-200 hover:bg-rose-900/60"
+              className="mt-1 h-9 cursor-pointer rounded-full border-rose-500/50 bg-rose-950/50 px-4 text-xs text-rose-200 hover:bg-rose-900/60"
             >
               End for all
             </Button>

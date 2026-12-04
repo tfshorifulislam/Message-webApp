@@ -186,12 +186,15 @@ export type RightPannelProps = {
     bio?: string;
   }) => Promise<void>;
   onLogout: () => Promise<void>;
+  isLoadingChats?: boolean;
 };
 
 export type ChatConversationListProps = {
   chats: Chat[];
   onSelectChat: (chat: Chat) => void;
   selectedChatId: string | null;
+  isLoading?: boolean;
+  hasSearch?: boolean;
 };
 
 export type ChatConversationViewProps = {
@@ -217,6 +220,9 @@ export type ChatConversationViewProps = {
   isCallActive?: boolean;
   calls?: CallRecord[];
   onBack?: () => void;
+  hasOlderMessages?: boolean;
+  isLoadingOlder?: boolean;
+  onLoadOlder?: () => void;
 };
 
 export type ChatMessageInputProps = {
@@ -236,6 +242,9 @@ export type ChatMessageListProps = {
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onReplyMessage?: (message: Message) => void;
+  hasOlderMessages?: boolean;
+  isLoadingOlder?: boolean;
+  onLoadOlder?: () => void;
 };
 
 export type ChatSarchModalProps = {

@@ -10,7 +10,6 @@ import {
   VideoPresets,
   type LocalVideoTrack,
   type Participant,
-  type RemoteParticipant,
   type RemoteTrackPublication,
 } from "livekit-client";
 import { getActiveGroupCalls } from "@/lib/api";
@@ -386,7 +385,7 @@ export function useGroupWebRTCCall({
 
       room.on(
         RoomEvent.TrackPublished,
-        (pub: RemoteTrackPublication, _rp: RemoteParticipant) => {
+        (pub: RemoteTrackPublication) => {
           if (
             isIncomingVideoDisabledRef.current &&
             pub.kind === Track.Kind.Video

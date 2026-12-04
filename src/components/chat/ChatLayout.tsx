@@ -2,18 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
+import { AlertCircle, X } from "lucide-react";
 
 import { useAuth } from "@/components/providers/AuthProvider";
+import { CallinkMark } from "@/components/brand/CallinkLogo";
 import ChatRightPannel from "./ChatRightPannel";
 import ChatInitPage from "./ChatInitPage";
 import ChatSarchModal from "./ChatSarchModal";
 import ChatConversationView from "./ChatConversationView";
 import CreateGroupModal from "./CreateGroupModal";
 import GroupDetailsModal from "./GroupDetailsModal";
-import CallOverlay from "./CallOverlay";
-import GroupCallOverlay from "./GroupCallOverlay";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
+
+const CallOverlay = dynamic(() => import("./CallOverlay"), { ssr: false });
+const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
+  ssr: false,
+});
 
 import {
   ApiError,
@@ -54,7 +60,6 @@ import {
 } from "@/lib/socket";
 
 import type {
-  AuthUser,
   CallRecord,
   CallType,
   Chat,
@@ -90,7 +95,12 @@ const ChatLayout = () => {
 
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
+  const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  const [messagePagination, setMessagePagination] = useState<
+    Record<string, { page: number; totalPages: number }>
+  >({});
+  const [loadingOlderFor, setLoadingOlderFor] = useState<string | null>(null);
   const [participantsByConversation, setParticipantsByConversation] = useState<
     Record<string, ConversationParticipant[]>
   >({});
@@ -131,19 +141,13 @@ const ChatLayout = () => {
     onCallRecordFinalized: handleCallRecordFinalized,
   });
 
-  useEffect(() => {
-    if (webRtcCall.callError && webRtcCall.callState === "idle") {
-      setErrorBanner(webRtcCall.callError);
-      webRtcCall.clearCallError();
-    }
-  }, [webRtcCall]);
-
-  useEffect(() => {
-    if (groupCall.callError && groupCall.groupCallState === "idle") {
-      setErrorBanner(groupCall.callError);
-      groupCall.clearCallError();
-    }
-  }, [groupCall]);
+  const callErrorBanner =
+    webRtcCall.callError && webRtcCall.callState === "idle"
+      ? webRtcCall.callError
+      : groupCall.callError && groupCall.groupCallState === "idle"
+        ? groupCall.callError
+        : null;
+  const activeErrorBanner = errorBanner ?? callErrorBanner;
 
   useEffect(() => {
     selectedChatIdRef.current = selectedChat?.id ?? null;
@@ -185,6 +189,10 @@ const ChatLayout = () => {
         setErrorBanner(
           err instanceof Error ? err.message : "Failed to load chat session"
         );
+      } finally {
+        if (!cancelled) {
+          setIsLoadingChats(false);
+        }
       }
     }
 
@@ -613,7 +621,7 @@ const ChatLayout = () => {
     setLoadingMessagesFor(chat.id);
 
     try {
-      const [{ items }, participants, callHistory] = await Promise.all([
+      const [{ items, pagination }, participants, callHistory] = await Promise.all([
         getMessages(chat.id, { limit: 50 }),
         chat.type === "group"
           ? getConversationParticipants(chat.id)
@@ -626,6 +634,14 @@ const ChatLayout = () => {
       setMessages((prev) => ({
         ...prev,
         [chat.id]: items,
+      }));
+
+      setMessagePagination((prev) => ({
+        ...prev,
+        [chat.id]: {
+          page: pagination.page,
+          totalPages: pagination.totalPages,
+        },
       }));
 
       if (participants) {
@@ -653,6 +669,46 @@ const ChatLayout = () => {
       setLoadingMessagesFor((curr) => (curr === chat.id ? null : curr));
     }
   }, []);
+
+  const handleLoadOlderMessages = useCallback(async () => {
+    if (!selectedChat) return;
+    const conversationId = selectedChat.id;
+    const current = messagePagination[conversationId];
+    if (!current || current.page >= current.totalPages) return;
+    if (loadingOlderFor === conversationId) return;
+
+    setLoadingOlderFor(conversationId);
+    try {
+      const { items, pagination } = await getMessages(conversationId, {
+        page: current.page + 1,
+        limit: 50,
+      });
+
+      setMessages((prev) => {
+        const existing = prev[conversationId] ?? [];
+        const existingIds = new Set(existing.map((message) => message.id));
+        const older = items.filter((message) => !existingIds.has(message.id));
+        return {
+          ...prev,
+          [conversationId]: [...older, ...existing],
+        };
+      });
+
+      setMessagePagination((prev) => ({
+        ...prev,
+        [conversationId]: {
+          page: pagination.page,
+          totalPages: pagination.totalPages,
+        },
+      }));
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to load older messages"
+      );
+    } finally {
+      setLoadingOlderFor((curr) => (curr === conversationId ? null : curr));
+    }
+  }, [selectedChat, messagePagination, loadingOlderFor]);
 
   // Start or open conversation from user search/contacts modal
   const handleSelectUser = async (user: PublicUser) => {
@@ -835,24 +891,40 @@ const ChatLayout = () => {
 
   if (authStatus === "loading" || !currentUser) {
     return (
-      <div className="flex h-dvh items-center justify-center px-4">
-        <p className="text-sm text-muted-foreground">
-          {authError || "Loading Callink..."}
-        </p>
+      <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-background px-4">
+        <div className="relative">
+          <span className="absolute inset-0 -z-10 rounded-[1.75rem] bg-primary/30 blur-2xl" />
+          <CallinkMark className="size-16 animate-pulse rounded-[1.5rem]" />
+        </div>
+        <div className="text-center">
+          <p className="text-sm font-semibold">Loading Callink</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {authError || "Preparing your conversations..."}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background lg:mx-auto lg:max-w-7xl lg:border-x 2xl:max-w-[1440px]">
-      {errorBanner && (
-        <div className="flex items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-2 text-xs text-destructive sm:px-4">
-          <span className="min-w-0 flex-1 break-words">{errorBanner}</span>
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
+      {activeErrorBanner && (
+        <div className="flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive sm:px-4">
+          <span className="flex min-w-0 flex-1 items-center gap-2 break-words">
+            <AlertCircle className="size-3.5 shrink-0" />
+            {activeErrorBanner}
+          </span>
           <button
             type="button"
-            onClick={() => setErrorBanner(null)}
-            className="shrink-0 cursor-pointer font-medium underline"
+            onClick={() => {
+              setErrorBanner(null);
+              webRtcCall.clearCallError();
+              groupCall.clearCallError();
+            }}
+            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 font-medium hover:bg-destructive/10"
+            aria-label="Dismiss error"
           >
+            <X className="size-3.5" />
             Dismiss
           </button>
         </div>
@@ -876,6 +948,7 @@ const ChatLayout = () => {
             onSearchChange={setSearchQuery}
             onUpdateProfile={handleUpdateProfile}
             onLogout={handleLogout}
+            isLoadingChats={isLoadingChats}
           />
         </div>
 
@@ -920,6 +993,12 @@ const ChatLayout = () => {
                 groupCall.groupCallState !== "idle"
               }
               calls={callsByConversation[selectedChat.id] ?? []}
+              hasOlderMessages={
+                (messagePagination[selectedChat.id]?.page ?? 1) <
+                (messagePagination[selectedChat.id]?.totalPages ?? 1)
+              }
+              isLoadingOlder={loadingOlderFor === selectedChat.id}
+              onLoadOlder={() => void handleLoadOlderMessages()}
               onBack={() => {
                 setSelectedChat(null);
                 setReplyingTo(null);
@@ -989,6 +1068,12 @@ const ChatLayout = () => {
               prev && prev.id === convId ? null : prev
             );
           }}
+          onStartCall={handleStartCall}
+          callDisabled={
+            webRtcCall.callState !== "idle" ||
+            groupCall.groupCallState !== "idle" ||
+            Boolean(groupCall.activeCallsByConversation[selectedChat.id])
+          }
         />
       )}
 
