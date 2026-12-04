@@ -1,12 +1,11 @@
-
+'use client'
 import Link from "next/link";
 import { ArrowLeft, MessageCircle, Search } from "lucide-react";
 
 const NotFound = () => {
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-5 py-16">
-      {/* Background Decoration */}
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/[0.04] blur-3xl" />
+     
 
       <div className="relative mx-auto flex w-full max-w-lg flex-col items-center text-center">
         {/* Illustration */}
