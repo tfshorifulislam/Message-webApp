@@ -271,6 +271,7 @@ export type ChatSearchProps = {
   onChange: (value: string) => void;
   placeholder?: string;
   inputRef?: Ref<HTMLInputElement>;
+  className?: string;
 };
 
 export type SearchModal = {

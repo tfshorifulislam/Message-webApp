@@ -10,11 +10,9 @@ import {
   PinOff,
   SearchX,
   Trash2,
-  Users,
 } from "lucide-react";
 import { ChatConversationListProps, Chat } from "@/types/chat";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
-import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
 import {
   DropdownMenu,
@@ -61,7 +59,7 @@ function formatListTime(isoString: string | null): string {
 
 function ConversationSkeleton() {
   return (
-    <div className="flex items-center gap-3 rounded-xl px-3 py-2.5">
+    <div className="flex items-center gap-3 rounded-xl px-2 py-1.5">
       <Skeleton className="size-12 shrink-0 rounded-full" />
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -120,20 +118,12 @@ function ConversationRow({
           onClick={() => onSelectChat(chat)}
           aria-current={isActive ? "true" : undefined}
           className={cn(
-            "relative flex w-full cursor-pointer items-center gap-3 rounded-xl py-2.5 pl-3 pr-10 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+            "relative flex w-full cursor-pointer items-center gap-3 rounded-xl py-1.5 pl-2 pr-9 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
             isActive
-              ? "bg-primary/10 dark:bg-secondary"
-              : "hover:bg-muted/60 dark:hover:bg-white/[0.04]"
+              ? "bg-primary/12 dark:bg-sidebar-accent"
+              : "hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
           )}
         >
-          <span
-            className={cn(
-              "absolute bottom-2 left-0 top-2 w-1 rounded-full bg-primary transition-opacity",
-              isActive ? "opacity-100" : "opacity-0"
-            )}
-            aria-hidden="true"
-          />
-
           <div className="relative shrink-0">
             <Avatar className="size-12">
               <AvatarImage src={avatarUrl ?? undefined} alt={chat.name} />
@@ -149,21 +139,20 @@ function ConversationRow({
               </AvatarFallback>
             </Avatar>
 
-            {isGroup ? (
-              <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-sidebar bg-secondary text-secondary-foreground">
-                <Users className="size-2.5" />
-              </span>
-            ) : isOnline ? (
+            {isOnline && (
               <span
-                className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-sidebar bg-emerald-500"
+                className={cn(
+                  "absolute bottom-0.5 right-0.5 size-3 rounded-full border-2 bg-emerald-500",
+                  isActive ? "border-sidebar-accent" : "border-sidebar"
+                )}
                 aria-label="Online"
               />
-            ) : null}
+            )}
           </div>
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="min-w-0 truncate text-sm font-semibold text-foreground">
+              <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
                 {chat.name}
               </span>
               {chat.pinned && (
@@ -197,9 +186,9 @@ function ConversationRow({
               </p>
 
               {hasUnread && (
-                <Badge className="h-5 min-w-5 shrink-0 justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
+                <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
                   {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
-                </Badge>
+                </span>
               )}
             </div>
           </div>
@@ -293,11 +282,11 @@ const ChatConversationList = ({
   if (sortedChats.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-        <div className="flex size-14 items-center justify-center rounded-2xl bg-muted">
+        <div className="flex size-12 items-center justify-center rounded-full bg-muted/60">
           {hasSearch ? (
-            <SearchX className="size-6 text-muted-foreground" />
+            <SearchX className="size-5 text-muted-foreground" />
           ) : (
-            <Inbox className="size-6 text-muted-foreground" />
+            <Inbox className="size-5 text-muted-foreground" />
           )}
         </div>
         <p className="mt-4 text-sm font-semibold">

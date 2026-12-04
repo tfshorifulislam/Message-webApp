@@ -3,16 +3,13 @@
 import { useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  Bell,
   Check,
   Contact,
   LogOut,
   Menu,
-  MessageCircle,
   Moon,
-  Plus,
-  Search,
   Settings,
+  SquarePen,
   Sun,
   UserRound,
   Users,
@@ -46,26 +43,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { CallinkMark } from "@/components/brand/CallinkLogo";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import ChatConversationList from "./ChatConversationList";
 import { ChatSearch } from "./ChatSearch";
 import { ThemeToggle } from "./ThemeToggle";
 import type { Chat, RightPannelProps } from "@/types/chat";
 import { cn } from "@/lib/utils";
-
-type ConversationFilter = "all" | "unread" | "personal" | "groups";
-
-const filters: {
-  id: ConversationFilter;
-  label: string;
-  icon: typeof MessageCircle;
-}[] = [
-  { id: "all", label: "All", icon: MessageCircle },
-  { id: "unread", label: "Unread", icon: Bell },
-  { id: "personal", label: "Personal", icon: UserRound },
-  { id: "groups", label: "Groups", icon: Users },
-];
 
 type PendingGroupAction = {
   type: "leave" | "delete";
@@ -94,7 +77,6 @@ const ChatRightPannel = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [profileOpen, setProfileOpen] = useState(false);
-  const [filter, setFilter] = useState<ConversationFilter>("all");
   const [name, setName] = useState(currentUser.name);
   const [username, setUsername] = useState(currentUser.username);
   const [bio, setBio] = useState(currentUser.bio);
@@ -106,33 +88,6 @@ const ChatRightPannel = ({
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
-  const unreadChats = useMemo(
-    () => chats.filter((chat) => chat.unreadCount > 0),
-    [chats]
-  );
-  const personalChats = useMemo(
-    () => chats.filter((chat) => chat.type === "private"),
-    [chats]
-  );
-  const groupChats = useMemo(
-    () => chats.filter((chat) => chat.type === "group"),
-    [chats]
-  );
-
-  const visibleChats = useMemo(() => {
-    if (filter === "unread") return unreadChats;
-    if (filter === "personal") return personalChats;
-    if (filter === "groups") return groupChats;
-    return chats;
-  }, [chats, filter, groupChats, personalChats, unreadChats]);
-
-  const filterUnreadCounts: Record<ConversationFilter, number> = {
-    all: unreadChats.length,
-    unread: unreadChats.length,
-    personal: personalChats.filter((chat) => chat.unreadCount > 0).length,
-    groups: groupChats.filter((chat) => chat.unreadCount > 0).length,
-  };
-
   const emptyState = useMemo(() => {
     if (searchQuery.trim()) {
       return {
@@ -140,26 +95,8 @@ const ChatRightPannel = ({
         description: "Try a different name or username.",
       };
     }
-    if (filter === "unread") {
-      return {
-        title: "You're all caught up",
-        description: "No unread conversations right now.",
-      };
-    }
-    if (filter === "personal") {
-      return {
-        title: "No personal chats yet",
-        description: "Start a new chat to begin a conversation.",
-      };
-    }
-    if (filter === "groups") {
-      return {
-        title: "No groups yet",
-        description: "Create a group to bring people together.",
-      };
-    }
     return undefined;
-  }, [filter, searchQuery]);
+  }, [searchQuery]);
 
   const openProfile = () => {
     setName(currentUser.name);
@@ -232,16 +169,16 @@ const ChatRightPannel = ({
 
   return (
     <>
-      <aside className="flex h-full w-full min-w-0 flex-col overflow-hidden border-r border-border bg-sidebar text-sidebar-foreground md:w-[360px] lg:w-[380px]">
-        {/* Header */}
-        <div className="flex shrink-0 items-center gap-0.5 px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-3">
+      <aside className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl bg-white text-sidebar-foreground shadow-[0_8px_30px_rgb(0,0,0,0.08)] ring-1 ring-black/[0.06] dark:bg-sidebar dark:ring-white/10 md:w-[350px] lg:w-[372px]">
+        {/* Header: Hamburger button | Search bar */}
+        <div className="flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-3">
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                  className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                   aria-label="Open menu"
                   title="Menu"
                 />
@@ -311,119 +248,19 @@ const ChatRightPannel = ({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <div className="mx-1.5 flex min-w-0 items-center gap-2">
-            <CallinkMark className="size-8" />
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-[15px] font-bold tracking-tight">
-                Callink
-              </p>
-              <p className="truncate text-[11px] font-medium text-muted-foreground">
-                Messenger
-              </p>
-            </div>
-          </div>
-
-          <div className="ml-auto flex items-center gap-0.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => searchInputRef.current?.focus()}
-              aria-label="Search conversations"
-              title="Search"
-              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
-            >
-              <Search className="size-5" />
-            </Button>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    size="icon"
-                    className="size-9 cursor-pointer rounded-full"
-                    aria-label="New chat or group"
-                    title="New chat"
-                  />
-                }
-              >
-                <Plus className="size-5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={6} className="min-w-44">
-                <DropdownMenuItem onClick={onNewChat}>
-                  <MessageCircle className="size-4" />
-                  New chat
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={onNewGroup}>
-                  <Users className="size-4" />
-                  New group
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-
-        {/* Search */}
-        <div className="shrink-0 px-2.5 pb-2 sm:px-3">
           <ChatSearch
             value={searchQuery}
             onChange={onSearchChange}
-            placeholder="Search chats and groups"
+            placeholder="Search"
             inputRef={searchInputRef}
+            className="h-10 w-auto min-w-0 flex-1 rounded-full border-transparent bg-[#f1f3f5] focus-within:bg-[#e9ecef] focus-within:shadow-none dark:bg-muted/70 dark:focus-within:bg-muted"
           />
         </div>
 
-        {/* Filters */}
-        <div className="shrink-0 px-2.5 pb-2 sm:px-3">
-          <div
-            role="tablist"
-            aria-label="Conversation filters"
-            className="no-scrollbar flex items-center gap-1 overflow-x-auto"
-          >
-            {filters.map((item) => {
-              const Icon = item.icon;
-              const isActive = filter === item.id;
-              const unreadCount = filterUnreadCounts[item.id];
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setFilter(item.id)}
-                  className={cn(
-                    "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                    isActive
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  <Icon className="size-3.5" />
-                  <span>{item.label}</span>
-                  {unreadCount > 0 && (
-                    <span
-                      className={cn(
-                        "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none",
-                        isActive
-                          ? "bg-primary-foreground/20 text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {unreadCount > 99 ? "99+" : unreadCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {/* Conversation list */}
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-2">
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-20">
           <ChatConversationList
-            chats={visibleChats}
+            chats={chats}
             onSelectChat={onSelectChat}
             selectedChatId={selectedChatId}
             isLoading={isLoadingChats}
@@ -437,34 +274,18 @@ const ChatRightPannel = ({
           />
         </div>
 
-        {/* Compact profile footer */}
-        <div className="hidden shrink-0 border-t border-border px-3 py-2 md:block">
-          <button
-            type="button"
-            onClick={openProfile}
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60"
-            aria-label="Open profile and settings"
-          >
-            <Avatar className="size-9 shrink-0">
-              <AvatarImage
-                src={currentUser.avatarUrl ?? undefined}
-                alt={currentUser.name}
-              />
-              <AvatarFallback className="bg-primary/20 text-foreground">
-                {currentUser.name.slice(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">
-                {currentUser.name}
-              </p>
-              <p className="truncate text-xs text-muted-foreground">
-                @{currentUser.username}
-              </p>
-            </div>
-            <Settings className="size-4 shrink-0 text-muted-foreground" />
-          </button>
-        </div>
+        {/* Floating Compose Button */}
+        <Button
+          type="button"
+          size="icon"
+          onClick={onNewChat}
+          aria-label="New message"
+          title="New message"
+          className="absolute bottom-4 right-4 z-10 size-12 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-transform hover:scale-105 active:scale-95"
+        >
+          <SquarePen className="size-5" />
+        </Button>
+
       </aside>
 
       {/* Profile sheet */}

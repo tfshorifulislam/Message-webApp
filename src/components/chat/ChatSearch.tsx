@@ -9,15 +9,22 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { ChatSearchProps } from "@/types/chat";
+import { cn } from "@/lib/utils";
 
 export function ChatSearch({
   value,
   onChange,
   placeholder = "Search...",
   inputRef,
+  className,
 }: ChatSearchProps) {
   return (
-    <InputGroup className="h-10 w-full rounded-xl border-transparent bg-muted/70 transition-all duration-200 focus-within:bg-surface focus-within:shadow-sm">
+    <InputGroup
+      className={cn(
+        "h-10 w-full rounded-xl border-transparent bg-muted/70 transition-all duration-200 focus-within:bg-surface focus-within:shadow-sm",
+        className
+      )}
+    >
       <InputGroupAddon>
         <SearchIcon className="size-4 text-muted-foreground" />
       </InputGroupAddon>

@@ -961,12 +961,12 @@ const ChatLayout = () => {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Conversation Sidebar: full-width on mobile when no chat selected, hidden on mobile when chat is open */}
+      <div className="chat-canvas flex min-h-0 flex-1 overflow-hidden">
+        {/* Floating Left Sidebar: full-width on mobile when no chat selected, hidden on mobile when chat is open */}
         <div
           className={`${
             selectedChat ? "hidden md:flex" : "flex w-full md:w-auto"
-          } min-h-0 shrink-0`}
+          } min-h-0 shrink-0 p-2.5 sm:p-3`}
         >
           <ChatRightPannel
             currentUser={currentUser}
