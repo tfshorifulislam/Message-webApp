@@ -66,17 +66,17 @@ const ChatRightPannel = ({
 
   return (
     <>
-      <aside className="flex h-full w-sm shrink-0 flex-col overflow-hidden border-r bg-background px-5">
+      <aside className="flex h-full w-full shrink-0 flex-col overflow-hidden bg-background px-3 pb-[env(safe-area-inset-bottom)] sm:px-5 md:w-72 md:border-r lg:w-80 xl:w-96">
         {/* Header */}
-        <div className="flex items-center justify-between py-3">
-          <h3 className="text-md font-semibold">Chat</h3>
+        <div className="flex items-center justify-between pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:pt-3">
+          <h3 className="text-base font-semibold">Chat</h3>
 
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
               onClick={onNewGroup}
               size="icon"
-              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              className="size-10 cursor-pointer rounded-full text-muted-foreground hover:text-foreground sm:size-9"
               aria-label="New group"
               title="New group"
             >
@@ -87,7 +87,7 @@ const ChatRightPannel = ({
               variant="ghost"
               onClick={onNewChat}
               size="icon"
-              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              className="size-10 cursor-pointer rounded-full text-muted-foreground hover:text-foreground sm:size-9"
               aria-label="New chat"
               title="New chat"
             >

@@ -52,7 +52,7 @@ export default function LoginPage() {
   const isChecking = status === "loading";
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-10">
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-slate-50 px-4 py-8 sm:py-10">
       <div className="relative w-full max-w-md">
         <Card className="border-slate-200/80 shadow-xl shadow-slate-200/50">
           <CardHeader className="space-y-3 pb-6 pt-8 text-center">

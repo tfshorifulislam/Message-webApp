@@ -114,7 +114,7 @@ const CallOverlay = ({
   // Compact floating view (only when user minimizes an active call)
   if (!isExpanded && (callState === "connected" || callState === "connecting")) {
     return (
-      <div className="fixed bottom-5 right-5 z-50 w-72 overflow-hidden rounded-2xl border bg-background shadow-2xl">
+      <div className="fixed right-3 bottom-3 left-3 z-50 overflow-hidden rounded-2xl border bg-background shadow-2xl sm:right-5 sm:bottom-5 sm:left-auto sm:w-72">
         <audio ref={remoteAudioRef} autoPlay playsInline />
         {isVideo ? (
           <div className="relative aspect-video bg-zinc-950">
@@ -196,12 +196,12 @@ const CallOverlay = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-0 backdrop-blur-sm sm:p-4">
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
-      <div className="relative flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl">
+      <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:max-w-2xl sm:rounded-2xl sm:border sm:pt-0 sm:pb-0">
         {/* Top bar */}
-        <div className="flex items-center justify-between border-b px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
             <Badge variant="secondary" className="gap-1">
               {isVideo ? (
@@ -236,7 +236,7 @@ const CallOverlay = ({
         (callState === "connected" ||
           callState === "connecting" ||
           callState === "calling") ? (
-          <div className="relative aspect-video w-full bg-zinc-950">
+          <div className="relative min-h-0 flex-1 bg-zinc-950 sm:aspect-video sm:flex-none">
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -245,7 +245,7 @@ const CallOverlay = ({
             />
 
             {callState !== "connected" && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-white">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 px-4 text-center text-white">
                 <Avatar className="size-20 border-2 border-white/20">
                   <AvatarImage
                     src={remotePeer?.avatarUrl ?? undefined}
@@ -255,7 +255,9 @@ const CallOverlay = ({
                     {peerName.slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
-                <p className="text-lg font-semibold">{peerName}</p>
+                <p className="max-w-full truncate text-lg font-semibold">
+                  {peerName}
+                </p>
                 <p className="text-sm text-white/80">{statusLabel}</p>
               </div>
             )}
@@ -266,14 +268,14 @@ const CallOverlay = ({
                 autoPlay
                 muted
                 playsInline
-                className={`absolute bottom-3 right-3 h-28 w-40 rounded-xl border border-white/25 bg-zinc-900 object-cover shadow-lg ${
+                className={`absolute right-3 bottom-3 h-28 w-20 rounded-xl border border-white/25 bg-zinc-900 object-cover shadow-lg sm:h-28 sm:w-40 ${
                   isCameraOff ? "opacity-30" : ""
                 }`}
               />
             )}
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center gap-3 px-6 py-12">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-10 sm:flex-none sm:py-12">
             <Avatar className="size-24">
               <AvatarImage
                 src={remotePeer?.avatarUrl ?? undefined}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  ArrowLeft,
   History,
   Info,
   LockKeyhole,
@@ -59,6 +60,7 @@ const ChatConversationView = ({
   onStartCall,
   isCallActive = false,
   calls = [],
+  onBack,
 }: ChatConversationViewProps) => {
   const [showCallHistory, setShowCallHistory] = useState(false);
   const isGroup = chat.type === "group";
@@ -93,12 +95,26 @@ const ChatConversationView = ({
     : null;
 
   return (
-    <section className="flex h-full min-w-0 flex-1 flex-col">
+    <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
       {/* Header */}
-      <header className="flex h-16 shrink-0 items-center justify-between border-b px-5">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-2.5 pt-[env(safe-area-inset-top)] pb-2 sm:min-h-16 sm:px-5 sm:py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          {onBack && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:hidden"
+              onClick={onBack}
+              aria-label="Back to chats"
+              title="Back to chats"
+            >
+              <ArrowLeft className="size-5" />
+            </Button>
+          )}
+
           {isGroup && (
-            <Avatar className="size-10 shrink-0">
+            <Avatar className="size-9 shrink-0 sm:size-10">
               <AvatarImage src={chat.avatar ?? undefined} alt={chat.name} />
               <AvatarFallback>
                 {chat.name.slice(0, 2).toUpperCase()}
@@ -106,24 +122,26 @@ const ChatConversationView = ({
             </Avatar>
           )}
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               {isGroup && (
                 <Users className="size-4 shrink-0 text-muted-foreground" />
               )}
-              <h3 className="truncate font-semibold">{chat.name}</h3>
+              <h3 className="truncate text-sm font-semibold sm:text-base">
+                {chat.name}
+              </h3>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               {chat.username && (
-                <span className="text-xs text-muted-foreground">
+                <span className="max-w-[120px] truncate text-xs text-muted-foreground sm:max-w-none">
                   @{chat.username}
                 </span>
               )}
 
               {statusText && (
                 <span
-                  className={`text-xs ${
+                  className={`truncate text-xs ${
                     isTyping || (!isGroup && chat.online)
                       ? "font-medium text-emerald-600"
                       : "text-muted-foreground"
@@ -134,7 +152,7 @@ const ChatConversationView = ({
               )}
 
               {!isGroup && (
-                <span className="flex items-center gap-1 text-xs text-emerald-600">
+                <span className="hidden items-center gap-1 text-xs text-emerald-600 sm:flex">
                   <LockKeyhole className="size-3" />
                   Encrypted
                 </span>
@@ -143,7 +161,7 @@ const ChatConversationView = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           {!isGroup && onStartCall && (
             <>
               <Button

@@ -804,7 +804,7 @@ const ChatLayout = () => {
 
   if (authStatus === "loading" || !currentUser) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center px-4">
         <p className="text-sm text-muted-foreground">
           {authError || "Loading Callink..."}
         </p>
@@ -813,14 +813,14 @@ const ChatLayout = () => {
   }
 
   return (
-    <div className="mx-auto flex h-screen max-w-7xl flex-col overflow-hidden border">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background lg:mx-auto lg:max-w-7xl lg:border-x 2xl:max-w-[1440px]">
       {errorBanner && (
-        <div className="flex items-center justify-between border-b bg-destructive/10 px-4 py-2 text-xs text-destructive">
-          <span>{errorBanner}</span>
+        <div className="flex items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-2 text-xs text-destructive sm:px-4">
+          <span className="min-w-0 flex-1 break-words">{errorBanner}</span>
           <button
             type="button"
             onClick={() => setErrorBanner(null)}
-            className="cursor-pointer font-medium underline"
+            className="shrink-0 cursor-pointer font-medium underline"
           >
             Dismiss
           </button>
@@ -828,22 +828,32 @@ const ChatLayout = () => {
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Conversation Sidebar */}
-        <ChatRightPannel
-          currentUser={currentUser}
-          onNewChat={() => setOpen(true)}
-          onNewGroup={() => setCreateGroupOpen(true)}
-          onSelectChat={(chat) => void handleSelectChat(chat)}
-          selectedChatId={selectedChat?.id ?? null}
-          chats={filteredChats}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onUpdateProfile={handleUpdateProfile}
-          onLogout={handleLogout}
-        />
+        {/* Conversation Sidebar: full-width on mobile when no chat selected, hidden on mobile when chat is open */}
+        <div
+          className={`${
+            selectedChat ? "hidden md:flex" : "flex w-full md:w-auto"
+          } min-h-0 shrink-0`}
+        >
+          <ChatRightPannel
+            currentUser={currentUser}
+            onNewChat={() => setOpen(true)}
+            onNewGroup={() => setCreateGroupOpen(true)}
+            onSelectChat={(chat) => void handleSelectChat(chat)}
+            selectedChatId={selectedChat?.id ?? null}
+            chats={filteredChats}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onUpdateProfile={handleUpdateProfile}
+            onLogout={handleLogout}
+          />
+        </div>
 
-        {/* Conversation View */}
-        <div className="flex min-w-0 flex-1">
+        {/* Conversation View: full-screen on mobile when a chat is selected */}
+        <div
+          className={`${
+            selectedChat ? "flex" : "hidden md:flex"
+          } min-h-0 min-w-0 flex-1`}
+        >
           {selectedChat ? (
             <ChatConversationView
               chat={selectedChat}
@@ -870,6 +880,10 @@ const ChatLayout = () => {
               onStartCall={handleStartCall}
               isCallActive={webRtcCall.callState !== "idle"}
               calls={callsByConversation[selectedChat.id] ?? []}
+              onBack={() => {
+                setSelectedChat(null);
+                setReplyingTo(null);
+              }}
             />
           ) : (
             <ChatInitPage onNewChat={() => setOpen(true)} />

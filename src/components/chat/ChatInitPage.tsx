@@ -4,7 +4,7 @@ import { SearchModal } from "@/types/chat";
 
 const ChatInitPage = ({ onNewChat }: SearchModal) => {
   return (
-    <main className="flex h-full w-full flex-col items-center justify-center bg-background px-6 text-center">
+    <main className="flex h-full w-full flex-col items-center justify-center bg-background px-4 text-center sm:px-6">
       <div className="flex size-20 items-center justify-center rounded-3xl bg-primary/10">
         <MessageCircle className="size-10 text-primary" />
       </div>

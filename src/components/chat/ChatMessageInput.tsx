@@ -99,7 +99,7 @@ const ChatMessageInput = ({
         </div>
       )}
 
-      <div className="flex items-end gap-3 p-4">
+      <div className="flex items-end gap-2 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:gap-3 sm:p-4">
         <Textarea
           value={message}
           onChange={(e) => handleChange(e.target.value)}

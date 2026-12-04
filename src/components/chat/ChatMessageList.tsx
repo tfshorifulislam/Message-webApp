@@ -79,7 +79,7 @@ const ChatMessageList = ({
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="flex flex-col gap-4 p-5">
+      <div className="flex flex-col gap-3 p-3 sm:gap-4 sm:p-5">
         {messages.map((message) => {
           const isMine = message.senderId === currentUserId;
           const isDeleted = Boolean(message.deletedAt);
@@ -98,12 +98,12 @@ const ChatMessageList = ({
           return (
             <div
               key={message.id}
-              className={`group flex items-center gap-2 ${
+              className={`group flex items-center gap-1.5 sm:gap-2 ${
                 isMine ? "justify-end" : "justify-start"
               }`}
             >
               {isMine && !isDeleted && !isEditing && (
-                <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity md:gap-1 md:opacity-0 md:group-hover:opacity-100">
                   {onReplyMessage && (
                     <Button
                       type="button"
@@ -142,7 +142,7 @@ const ChatMessageList = ({
               )}
 
               <div
-                className={`max-w-[75%] rounded-2xl px-4 py-3 ${
+                className={`min-w-0 max-w-[82%] rounded-2xl px-3 py-2 sm:max-w-[75%] sm:px-4 sm:py-3 ${
                   isMine
                     ? "rounded-tr-sm bg-primary text-primary-foreground"
                     : "rounded-tl-sm bg-muted"
@@ -250,7 +250,7 @@ const ChatMessageList = ({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7 cursor-pointer text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground"
+                  className="size-7 shrink-0 cursor-pointer text-muted-foreground opacity-80 transition-opacity hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
                   onClick={() => onReplyMessage(message)}
                   aria-label="Reply to message"
                 >

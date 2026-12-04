@@ -4,7 +4,7 @@ import { ArrowLeft, MessageCircle, Search } from "lucide-react";
 
 const NotFound = () => {
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-5 py-16">
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-4 py-12 sm:px-5 sm:py-16">
      
 
       <div className="relative mx-auto flex w-full max-w-lg flex-col items-center text-center">

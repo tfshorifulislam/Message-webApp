@@ -2,7 +2,7 @@ import { MessageCircle } from "lucide-react";
 
 export default function Loading() {
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center bg-background">
+    <main className="relative flex min-h-dvh flex-col items-center justify-center bg-background px-4">
       {/* Center Logo */}
       <div className="flex flex-col items-center">
         <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary">

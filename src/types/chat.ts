@@ -176,6 +176,7 @@ export type ChatConversationViewProps = {
   onStartCall?: (callType: CallType) => void;
   isCallActive?: boolean;
   calls?: CallRecord[];
+  onBack?: () => void;
 };
 
 export type ChatMessageInputProps = {
