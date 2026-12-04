@@ -25,6 +25,16 @@ import type {
   CallType,
   CallUiState,
 } from "@/types/chat";
+import {
+  AdaptiveQualityController,
+  applyAdaptiveProfileToPeerConnection,
+  detectCameraCapabilities,
+  extractNetworkMetricsFromStats,
+  getMaxSupportedProfileLevel,
+  getProfileByLevel,
+  type RawStatsSnapshot,
+  type VideoQualityProfile,
+} from "@/lib/webrtc/adaptiveQuality";
 
 type UseWebRTCCallOptions = {
   currentUserId: string | null;
@@ -49,15 +59,22 @@ export function useWebRTCCall({
   const [callError, setCallError] = useState<string | null>(null);
   const [endReason, setEndReason] = useState<string | null>(null);
   const [peerDisconnected, setPeerDisconnected] = useState(false);
+  const [videoQuality, setVideoQuality] = useState<VideoQualityProfile>(() =>
+    getProfileByLevel("very_good")
+  );
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const activeCallRef = useRef<CallRecord | null>(null);
   const callStateRef = useRef<CallUiState>("idle");
+  const isCameraOffRef = useRef(false);
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const statsTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const endedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const iceRestartAttemptedRef = useRef(false);
+  const qualityControllerRef = useRef<AdaptiveQualityController | null>(null);
+  const prevStatsSnapshotRef = useRef<RawStatsSnapshot | null>(null);
   const onCallRecordFinalizedRef = useRef(onCallRecordFinalized);
 
   useEffect(() => {
@@ -72,10 +89,18 @@ export function useWebRTCCall({
     callStateRef.current = callState;
   }, [callState]);
 
+  useEffect(() => {
+    isCameraOffRef.current = isCameraOff;
+  }, [isCameraOff]);
+
   const clearTimers = useCallback(() => {
     if (durationTimerRef.current) {
       clearInterval(durationTimerRef.current);
       durationTimerRef.current = null;
+    }
+    if (statsTimerRef.current) {
+      clearInterval(statsTimerRef.current);
+      statsTimerRef.current = null;
     }
     if (endedResetTimerRef.current) {
       clearTimeout(endedResetTimerRef.current);
@@ -112,6 +137,9 @@ export function useWebRTCCall({
 
     pendingIceCandidatesRef.current = [];
     iceRestartAttemptedRef.current = false;
+    qualityControllerRef.current = null;
+    prevStatsSnapshotRef.current = null;
+    setVideoQuality(getProfileByLevel("very_good"));
     setIsMuted(false);
     setIsCameraOff(false);
     setPeerDisconnected(false);
@@ -162,11 +190,26 @@ export function useWebRTCCall({
           audio: true,
           video:
             callType === "video"
-              ? { facingMode: cameraFacing }
+              ? {
+                  facingMode: cameraFacing,
+                  width: { ideal: 1920 },
+                  height: { ideal: 1080 },
+                  frameRate: { ideal: 30 },
+                }
               : false,
         });
         localStreamRef.current = stream;
         setLocalStream(stream);
+
+        if (callType === "video") {
+          const videoTrack = stream.getVideoTracks()[0];
+          const caps = detectCameraCapabilities(videoTrack);
+          const maxLevel = getMaxSupportedProfileLevel(caps);
+          const controller = new AdaptiveQualityController("very_good", maxLevel);
+          qualityControllerRef.current = controller;
+          setVideoQuality(controller.getCurrentProfile());
+        }
+
         return stream;
       } catch (err) {
         const msg =
@@ -190,6 +233,15 @@ export function useWebRTCCall({
 
       for (const track of stream.getTracks()) {
         pc.addTrack(track, stream);
+      }
+
+      if (qualityControllerRef.current) {
+        void applyAdaptiveProfileToPeerConnection(
+          pc,
+          stream,
+          qualityControllerRef.current.getCurrentProfile(),
+          isCameraOffRef.current
+        );
       }
 
       const incomingStream = new MediaStream();
@@ -222,6 +274,38 @@ export function useWebRTCCall({
           setPeerDisconnected(false);
           setCallState("connected");
           startDurationTimer();
+
+          if (
+            activeCallRef.current?.callType === "video" &&
+            !statsTimerRef.current
+          ) {
+            statsTimerRef.current = setInterval(() => {
+              const currentPc = pcRef.current;
+              const controller = qualityControllerRef.current;
+              if (!currentPc || !controller) return;
+
+              void currentPc
+                .getStats()
+                .then((report) => {
+                  const { metrics, snapshot } = extractNetworkMetricsFromStats(
+                    report,
+                    prevStatsSnapshotRef.current
+                  );
+                  prevStatsSnapshotRef.current = snapshot;
+                  const result = controller.update(metrics, Date.now());
+                  if (result.changed) {
+                    setVideoQuality(result.profile);
+                    void applyAdaptiveProfileToPeerConnection(
+                      currentPc,
+                      localStreamRef.current,
+                      result.profile,
+                      isCameraOffRef.current
+                    );
+                  }
+                })
+                .catch(() => {});
+            }, 2000);
+          }
         } else if (state === "disconnected") {
           setPeerDisconnected(true);
           if (!iceRestartAttemptedRef.current) {
@@ -392,7 +476,12 @@ export function useWebRTCCall({
     const nextFacing = facingMode === "user" ? "environment" : "user";
     try {
       const newVideoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: nextFacing },
+        video: {
+          facingMode: nextFacing,
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30 },
+        },
       });
       const newVideoTrack = newVideoStream.getVideoTracks()[0];
       if (!newVideoTrack) return;
@@ -408,8 +497,25 @@ export function useWebRTCCall({
         oldTrack.stop();
         stream.removeTrack(oldTrack);
       }
-      newVideoTrack.enabled = !isCameraOff;
+      const isAudioOnly =
+        qualityControllerRef.current?.getCurrentProfile().level === "critical";
+      newVideoTrack.enabled = !isCameraOff && !isAudioOnly;
       stream.addTrack(newVideoTrack);
+
+      if (qualityControllerRef.current) {
+        const caps = detectCameraCapabilities(newVideoTrack);
+        qualityControllerRef.current.setMaxSupportedLevel(
+          getMaxSupportedProfileLevel(caps)
+        );
+        const currentProfile = qualityControllerRef.current.getCurrentProfile();
+        setVideoQuality(currentProfile);
+        void applyAdaptiveProfileToPeerConnection(
+          pc,
+          stream,
+          currentProfile,
+          isCameraOff
+        );
+      }
 
       setFacingMode(nextFacing);
       setLocalStream(new MediaStream(stream.getTracks()));
@@ -607,6 +713,7 @@ export function useWebRTCCall({
     callError,
     endReason,
     peerDisconnected,
+    videoQuality,
     clearCallError: () => setCallError(null),
     startCall,
     acceptIncomingCall,

@@ -20,6 +20,7 @@ import type {
   CallRecord,
   CallUiState,
 } from "@/types/chat";
+import type { VideoQualityProfile } from "@/lib/webrtc/adaptiveQuality";
 
 type CallOverlayProps = {
   callState: CallUiState;
@@ -32,6 +33,7 @@ type CallOverlayProps = {
   elapsedSeconds: number;
   endReason: string | null;
   peerDisconnected: boolean;
+  videoQuality?: VideoQualityProfile;
   onAccept: () => void;
   onReject: () => void;
   onEnd: () => void;
@@ -62,6 +64,7 @@ const CallOverlay = ({
   elapsedSeconds,
   endReason,
   peerDisconnected,
+  videoQuality,
   onAccept,
   onReject,
   onEnd,
@@ -211,6 +214,18 @@ const CallOverlay = ({
               )}
               {isVideo ? "Video Call" : "Audio Call"}
             </Badge>
+            {isVideo && videoQuality && callState === "connected" && (
+              <Badge
+                variant={
+                  videoQuality.level === "critical" ? "destructive" : "outline"
+                }
+                className="text-[10px]"
+              >
+                {videoQuality.level === "critical"
+                  ? "Audio Only (Weak Network)"
+                  : `${videoQuality.label} • ${videoQuality.fps}fps`}
+              </Badge>
+            )}
             <span className="text-xs font-medium text-muted-foreground">
               {statusLabel}
             </span>

@@ -976,6 +976,7 @@ const ChatLayout = () => {
         elapsedSeconds={webRtcCall.elapsedSeconds}
         endReason={webRtcCall.endReason}
         peerDisconnected={webRtcCall.peerDisconnected}
+        videoQuality={webRtcCall.videoQuality}
         onAccept={() => void webRtcCall.acceptIncomingCall()}
         onReject={webRtcCall.rejectIncomingCall}
         onEnd={webRtcCall.endActiveCall}
