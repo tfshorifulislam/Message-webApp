@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 export type PublicUser = {
   id: string;
   name: string;
@@ -187,6 +189,11 @@ export type RightPannelProps = {
   }) => Promise<void>;
   onLogout: () => Promise<void>;
   isLoadingChats?: boolean;
+  onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
+  onMarkRead: (conversationId: string) => Promise<void>;
+  onLeaveGroup: (conversationId: string) => Promise<void>;
+  onDeleteGroup: (conversationId: string) => Promise<void>;
+  onError: (message: string) => void;
 };
 
 export type ChatConversationListProps = {
@@ -195,6 +202,12 @@ export type ChatConversationListProps = {
   selectedChatId: string | null;
   isLoading?: boolean;
   hasSearch?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  onPinToggle?: (chat: Chat) => void;
+  onMarkRead?: (chat: Chat) => void;
+  onLeaveGroup?: (chat: Chat) => void;
+  onDeleteGroup?: (chat: Chat) => void;
 };
 
 export type ChatConversationViewProps = {
@@ -213,7 +226,7 @@ export type ChatConversationViewProps = {
   onDeleteMessage: (messageId: string) => Promise<void>;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onTypingChange?: (isTyping: boolean) => void;
-  onOpenGroupDetails?: () => void;
+  onOpenConversationDetails?: () => void;
   onStartCall?: (callType: CallType) => void;
   onJoinGroupCall?: (callId: string) => void;
   activeGroupCall?: ActiveGroupCallSummary | null;
@@ -257,6 +270,7 @@ export type ChatSearchProps = {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  inputRef?: Ref<HTMLInputElement>;
 };
 
 export type SearchModal = {

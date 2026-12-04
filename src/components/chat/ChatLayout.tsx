@@ -12,7 +12,7 @@ import ChatInitPage from "./ChatInitPage";
 import ChatSarchModal from "./ChatSarchModal";
 import ChatConversationView from "./ChatConversationView";
 import CreateGroupModal from "./CreateGroupModal";
-import GroupDetailsModal from "./GroupDetailsModal";
+import ConversationDetailsSidebar from "./ConversationDetailsSidebar";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 
@@ -24,6 +24,7 @@ const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
 import {
   ApiError,
   createConversation,
+  deleteGroup,
   deleteMessage,
   editMessage,
   getConversation,
@@ -31,6 +32,7 @@ import {
   getConversationParticipants,
   getMessages,
   getSocketAuthToken,
+  leaveGroup,
   listConversations,
   markConversationRead,
   pinConversation,
@@ -91,7 +93,7 @@ const ChatLayout = () => {
 
   const [open, setOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
-  const [groupDetailsOpen, setGroupDetailsOpen] = useState(false);
+  const [conversationDetailsOpen, setConversationDetailsOpen] = useState(false);
 
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
@@ -497,7 +499,7 @@ const ChatLayout = () => {
         setSelectedChat((prev) =>
           prev && prev.id === payload.conversationId ? null : prev
         );
-        setGroupDetailsOpen(false);
+        setConversationDetailsOpen(false);
         return;
       }
 
@@ -608,6 +610,7 @@ const ChatLayout = () => {
   // Select conversation and load messages
   const handleSelectChat = useCallback(async (chat: Chat) => {
     setSelectedChat({ ...chat, unreadCount: 0 });
+    setConversationDetailsOpen(false);
     setReplyingTo(null);
     setErrorBanner(null);
 
@@ -848,6 +851,34 @@ const ChatLayout = () => {
     );
   };
 
+  const handleMarkRead = async (conversationId: string) => {
+    await markConversationRead(conversationId);
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === conversationId ? { ...chat, unreadCount: 0 } : chat
+      )
+    );
+    setSelectedChat((prev) =>
+      prev && prev.id === conversationId ? { ...prev, unreadCount: 0 } : prev
+    );
+  };
+
+  const handleLeaveGroup = async (conversationId: string) => {
+    await leaveGroup(conversationId);
+    setChats((prev) => prev.filter((chat) => chat.id !== conversationId));
+    setSelectedChat((prev) =>
+      prev && prev.id === conversationId ? null : prev
+    );
+  };
+
+  const handleDeleteGroup = async (conversationId: string) => {
+    await deleteGroup(conversationId);
+    setChats((prev) => prev.filter((chat) => chat.id !== conversationId));
+    setSelectedChat((prev) =>
+      prev && prev.id === conversationId ? null : prev
+    );
+  };
+
   const handleTypingChange = (isTyping: boolean) => {
     if (!selectedChat) return;
     if (isTyping) {
@@ -949,6 +980,11 @@ const ChatLayout = () => {
             onUpdateProfile={handleUpdateProfile}
             onLogout={handleLogout}
             isLoadingChats={isLoadingChats}
+            onTogglePin={handleTogglePin}
+            onMarkRead={handleMarkRead}
+            onLeaveGroup={handleLeaveGroup}
+            onDeleteGroup={handleDeleteGroup}
+            onError={setErrorBanner}
           />
         </div>
 
@@ -980,7 +1016,7 @@ const ChatLayout = () => {
               onDeleteMessage={handleDeleteMessage}
               onTogglePin={handleTogglePin}
               onTypingChange={handleTypingChange}
-              onOpenGroupDetails={() => setGroupDetailsOpen(true)}
+              onOpenConversationDetails={() => setConversationDetailsOpen(true)}
               onStartCall={handleStartCall}
               onJoinGroupCall={(callId) => void groupCall.joinGroupCall({ callId })}
               activeGroupCall={
@@ -1001,6 +1037,7 @@ const ChatLayout = () => {
               onLoadOlder={() => void handleLoadOlderMessages()}
               onBack={() => {
                 setSelectedChat(null);
+                setConversationDetailsOpen(false);
                 setReplyingTo(null);
               }}
             />
@@ -1024,14 +1061,17 @@ const ChatLayout = () => {
         onGroupCreated={handleGroupCreated}
       />
 
-      {/* Group Details Modal */}
-      {selectedChat && selectedChat.type === "group" && (
-        <GroupDetailsModal
-          open={groupDetailsOpen}
-          onOpenChange={setGroupDetailsOpen}
+      {/* Conversation Details Sidebar */}
+      {selectedChat && (
+        <ConversationDetailsSidebar
+          open={conversationDetailsOpen}
+          onOpenChange={setConversationDetailsOpen}
           chat={selectedChat}
           currentUserId={currentUser.id}
+          messages={messages[selectedChat.id] ?? []}
           participants={participantsByConversation[selectedChat.id] ?? []}
+          isLoadingMessages={loadingMessagesFor === selectedChat.id}
+          onTogglePin={handleTogglePin}
           onGroupUpdated={(updated) => {
             setChats((prev) =>
               prev.map((c) =>
@@ -1067,6 +1107,7 @@ const ChatLayout = () => {
             setSelectedChat((prev) =>
               prev && prev.id === convId ? null : prev
             );
+            setConversationDetailsOpen(false);
           }}
           onStartCall={handleStartCall}
           callDisabled={

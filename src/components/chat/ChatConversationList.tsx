@@ -1,8 +1,28 @@
-import { Inbox, Pin, SearchX, Users } from "lucide-react";
-import { ChatConversationListProps } from "@/types/chat";
+"use client";
+
+import { useState } from "react";
+import {
+  CheckCheck,
+  Inbox,
+  LogOut,
+  MoreVertical,
+  Pin,
+  PinOff,
+  SearchX,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { ChatConversationListProps, Chat } from "@/types/chat";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 function formatListTime(isoString: string | null): string {
@@ -41,7 +61,7 @@ function formatListTime(isoString: string | null): string {
 
 function ConversationSkeleton() {
   return (
-    <div className="flex items-center gap-3 rounded-xl px-3 py-3">
+    <div className="flex items-center gap-3 rounded-xl px-3 py-2.5">
       <Skeleton className="size-12 shrink-0 rounded-full" />
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -54,12 +74,202 @@ function ConversationSkeleton() {
   );
 }
 
+type ConversationRowProps = {
+  chat: Chat;
+  isActive: boolean;
+  onSelectChat: (chat: Chat) => void;
+  onPinToggle?: (chat: Chat) => void;
+  onMarkRead?: (chat: Chat) => void;
+  onLeaveGroup?: (chat: Chat) => void;
+  onDeleteGroup?: (chat: Chat) => void;
+};
+
+function ConversationRow({
+  chat,
+  isActive,
+  onSelectChat,
+  onPinToggle,
+  onMarkRead,
+  onLeaveGroup,
+  onDeleteGroup,
+}: ConversationRowProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const isGroup = chat.type === "group";
+  const avatarUrl = chat.avatar ?? chat.participant?.avatarUrl ?? null;
+  const isOnline = !isGroup && chat.online;
+  const hasUnread = chat.unreadCount > 0;
+  const canDelete = isGroup && chat.currentUserRole === "admin";
+
+  const runAction = (action?: (chat: Chat) => void) => {
+    setMenuOpen(false);
+    action?.(chat);
+  };
+
+  return (
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      <div
+        className="group relative"
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenuOpen(true);
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => onSelectChat(chat)}
+          aria-current={isActive ? "true" : undefined}
+          className={cn(
+            "relative flex w-full cursor-pointer items-center gap-3 rounded-xl py-2.5 pl-3 pr-10 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+            isActive
+              ? "bg-primary/10 dark:bg-secondary"
+              : "hover:bg-muted/60 dark:hover:bg-white/[0.04]"
+          )}
+        >
+          <span
+            className={cn(
+              "absolute bottom-2 left-0 top-2 w-1 rounded-full bg-primary transition-opacity",
+              isActive ? "opacity-100" : "opacity-0"
+            )}
+            aria-hidden="true"
+          />
+
+          <div className="relative shrink-0">
+            <Avatar className="size-12">
+              <AvatarImage src={avatarUrl ?? undefined} alt={chat.name} />
+              <AvatarFallback
+                className={cn(
+                  "text-sm font-semibold",
+                  isGroup
+                    ? "bg-secondary/10 text-foreground dark:bg-white/10"
+                    : "bg-primary/20 text-foreground"
+                )}
+              >
+                {chat.name.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+
+            {isGroup ? (
+              <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-sidebar bg-secondary text-secondary-foreground">
+                <Users className="size-2.5" />
+              </span>
+            ) : isOnline ? (
+              <span
+                className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-sidebar bg-emerald-500"
+                aria-label="Online"
+              />
+            ) : null}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="min-w-0 truncate text-sm font-semibold text-foreground">
+                {chat.name}
+              </span>
+              {chat.pinned && (
+                <Pin
+                  className="size-3 shrink-0 rotate-45 text-muted-foreground"
+                  aria-label="Pinned"
+                />
+              )}
+              <span
+                className={cn(
+                  "ml-auto shrink-0 text-[11px] tabular-nums",
+                  hasUnread
+                    ? "font-semibold text-foreground"
+                    : "text-muted-foreground"
+                )}
+              >
+                {formatListTime(chat.lastMessageAt)}
+              </span>
+            </div>
+
+            <div className="mt-0.5 flex items-center gap-2">
+              <p
+                className={cn(
+                  "min-w-0 flex-1 truncate text-[13px] leading-5",
+                  hasUnread
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground"
+                )}
+              >
+                {chat.lastMessage || "No messages yet"}
+              </p>
+
+              {hasUnread && (
+                <Badge className="h-5 min-w-5 shrink-0 justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
+                  {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
+                </Badge>
+              )}
+            </div>
+          </div>
+        </button>
+
+        <DropdownMenuTrigger
+          aria-label={`Actions for ${chat.name}`}
+          className={cn(
+            "absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60",
+            menuOpen
+              ? "opacity-100"
+              : "opacity-100 md:opacity-0 md:group-hover:opacity-100"
+          )}
+        >
+          <MoreVertical className="size-4" />
+        </DropdownMenuTrigger>
+
+        <DropdownMenuContent align="end" side="bottom" className="min-w-44">
+          <DropdownMenuItem onClick={() => runAction(onPinToggle)}>
+            {chat.pinned ? (
+              <PinOff className="size-4" />
+            ) : (
+              <Pin className="size-4" />
+            )}
+            {chat.pinned ? "Unpin" : "Pin to top"}
+          </DropdownMenuItem>
+
+          {hasUnread && (
+            <DropdownMenuItem onClick={() => runAction(onMarkRead)}>
+              <CheckCheck className="size-4" />
+              Mark as read
+            </DropdownMenuItem>
+          )}
+
+          {isGroup && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => runAction(onLeaveGroup)}>
+                <LogOut className="size-4" />
+                Leave group
+              </DropdownMenuItem>
+              {canDelete && (
+                <DropdownMenuItem
+                  onClick={() => runAction(onDeleteGroup)}
+                  className="text-destructive data-highlighted:bg-destructive/10"
+                >
+                  <Trash2 className="size-4" />
+                  Delete group
+                </DropdownMenuItem>
+              )}
+            </>
+          )}
+        </DropdownMenuContent>
+      </div>
+    </DropdownMenu>
+  );
+}
+
 const ChatConversationList = ({
   chats,
   onSelectChat,
   selectedChatId,
   isLoading = false,
   hasSearch = false,
+  emptyTitle,
+  emptyDescription,
+  onPinToggle,
+  onMarkRead,
+  onLeaveGroup,
+  onDeleteGroup,
 }: ChatConversationListProps) => {
   const sortedChats = [...chats].sort((a, b) => {
     const pinDiff = Number(b.pinned) - Number(a.pinned);
@@ -91,12 +301,13 @@ const ChatConversationList = ({
           )}
         </div>
         <p className="mt-4 text-sm font-semibold">
-          {hasSearch ? "No matches found" : "No conversations yet"}
+          {emptyTitle ?? (hasSearch ? "No matches found" : "No conversations yet")}
         </p>
         <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
-          {hasSearch
-            ? "Try a different name or username."
-            : "Start a new chat or create a group to get going."}
+          {emptyDescription ??
+            (hasSearch
+              ? "Try a different name or username."
+              : "Start a new chat or create a group to get going.")}
         </p>
       </div>
     );
@@ -104,107 +315,18 @@ const ChatConversationList = ({
 
   return (
     <div className="flex flex-col gap-0.5 py-1">
-      {sortedChats.map((chat) => {
-        const isActive = selectedChatId === chat.id;
-        const isGroup = chat.type === "group";
-        const avatarUrl = chat.avatar ?? chat.participant?.avatarUrl ?? null;
-        const isOnline = !isGroup && chat.online;
-
-        return (
-          <button
-            key={chat.id}
-            onClick={() => onSelectChat(chat)}
-            aria-current={isActive ? "true" : undefined}
-            className={cn(
-              "group relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-              isActive
-                ? "bg-primary/10 dark:bg-primary/15"
-                : "hover:bg-muted/70"
-            )}
-          >
-            <span
-              className={cn(
-                "absolute left-0 top-2 bottom-2 w-1 rounded-full bg-primary transition-opacity",
-                isActive ? "opacity-100" : "opacity-0"
-              )}
-              aria-hidden="true"
-            />
-
-            <div className="relative shrink-0">
-              <Avatar className="size-12">
-                <AvatarImage src={avatarUrl ?? undefined} alt={chat.name} />
-                <AvatarFallback
-                  className={cn(
-                    "text-sm font-semibold",
-                    isGroup
-                      ? "bg-secondary/10 text-foreground dark:bg-white/10"
-                      : "bg-primary/20 text-foreground"
-                  )}
-                >
-                  {chat.name.slice(0, 2).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-
-              {isGroup ? (
-                <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-surface bg-secondary text-secondary-foreground">
-                  <Users className="size-2.5" />
-                </span>
-              ) : (
-                <span
-                  className={cn(
-                    "absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface",
-                    isOnline ? "bg-emerald-500" : "bg-muted-foreground/40"
-                  )}
-                  aria-label={isOnline ? "Online" : "Offline"}
-                />
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-sm font-semibold text-foreground">
-                    {chat.name}
-                  </span>
-                  {chat.pinned && (
-                    <Pin className="size-3 shrink-0 rotate-45 text-muted-foreground" />
-                  )}
-                </span>
-
-                <span
-                  className={cn(
-                    "shrink-0 text-[11px] tabular-nums",
-                    chat.unreadCount > 0
-                      ? "font-semibold text-foreground"
-                      : "text-muted-foreground"
-                  )}
-                >
-                  {formatListTime(chat.lastMessageAt)}
-                </span>
-              </div>
-
-              <div className="mt-0.5 flex items-center justify-between gap-2">
-                <p
-                  className={cn(
-                    "truncate text-xs",
-                    chat.unreadCount > 0
-                      ? "font-medium text-foreground"
-                      : "text-muted-foreground"
-                  )}
-                >
-                  {chat.lastMessage || "No messages yet"}
-                </p>
-
-                {chat.unreadCount > 0 && (
-                  <Badge className="h-5 min-w-5 shrink-0 justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
-                    {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
-                  </Badge>
-                )}
-              </div>
-            </div>
-          </button>
-        );
-      })}
+      {sortedChats.map((chat) => (
+        <ConversationRow
+          key={chat.id}
+          chat={chat}
+          isActive={selectedChatId === chat.id}
+          onSelectChat={onSelectChat}
+          onPinToggle={onPinToggle}
+          onMarkRead={onMarkRead}
+          onLeaveGroup={onLeaveGroup}
+          onDeleteGroup={onDeleteGroup}
+        />
+      ))}
     </div>
   );
 };

@@ -65,7 +65,7 @@ const ChatConversationView = ({
   onDeleteMessage,
   onTogglePin,
   onTypingChange,
-  onOpenGroupDetails,
+  onOpenConversationDetails,
   onStartCall,
   onJoinGroupCall,
   activeGroupCall = null,
@@ -130,74 +130,82 @@ const ChatConversationView = ({
             </Button>
           )}
 
-          <div className="relative shrink-0">
-            <Avatar className="size-10">
-              <AvatarImage src={avatarUrl ?? undefined} alt={chat.name} />
-              <AvatarFallback
-                className={cn(
-                  "text-sm font-semibold",
-                  isGroup
-                    ? "bg-secondary/10 text-foreground dark:bg-white/10"
-                    : "bg-primary/20 text-foreground"
-                )}
-              >
-                {chat.name.slice(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            {isGroup ? (
-              <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-surface bg-secondary text-secondary-foreground">
-                <Users className="size-2.5" />
-              </span>
-            ) : (
-              <span
-                className={cn(
-                  "absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface",
-                  chat.online ? "bg-emerald-500" : "bg-muted-foreground/40"
-                )}
-              />
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[15px] font-bold leading-tight tracking-tight">
-              {chat.name}
-            </h3>
-
-            <div className="mt-0.5 flex items-center gap-1.5">
-              {isTyping ? (
-                <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                  <span className="truncate">{statusText}</span>
-                  <span className="flex items-end gap-0.5" aria-hidden="true">
-                    {[0, 1, 2].map((dot) => (
-                      <span
-                        key={dot}
-                        className="typing-dot size-1 rounded-full bg-current"
-                        style={{ animationDelay: `${dot * 120}ms` }}
-                      />
-                    ))}
-                  </span>
+          <button
+            type="button"
+            onClick={onOpenConversationDetails}
+            disabled={!onOpenConversationDetails}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default sm:gap-3"
+            aria-label="Open conversation info"
+          >
+            <span className="relative block shrink-0">
+              <Avatar className="size-10">
+                <AvatarImage src={avatarUrl ?? undefined} alt={chat.name} />
+                <AvatarFallback
+                  className={cn(
+                    "text-sm font-semibold",
+                    isGroup
+                      ? "bg-secondary/10 text-foreground dark:bg-white/10"
+                      : "bg-primary/20 text-foreground"
+                  )}
+                >
+                  {chat.name.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              {isGroup ? (
+                <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-surface bg-secondary text-secondary-foreground">
+                  <Users className="size-2.5" />
                 </span>
               ) : (
                 <span
                   className={cn(
-                    "truncate text-xs",
-                    !isGroup && chat.online
-                      ? "font-medium text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground"
+                    "absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface",
+                    chat.online ? "bg-emerald-500" : "bg-muted-foreground/40"
                   )}
-                >
-                  {!isGroup && chat.online ? (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="size-1.5 rounded-full bg-emerald-500" />
-                      Online
-                    </span>
-                  ) : (
-                    statusText || `@${chat.username}`
-                  )}
-                </span>
+                />
               )}
-            </div>
-          </div>
+            </span>
+
+            <span className="block min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-bold leading-tight tracking-tight">
+                {chat.name}
+              </span>
+
+              <span className="mt-0.5 flex items-center gap-1.5">
+                {isTyping ? (
+                  <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="truncate">{statusText}</span>
+                    <span className="flex items-end gap-0.5" aria-hidden="true">
+                      {[0, 1, 2].map((dot) => (
+                        <span
+                          key={dot}
+                          className="typing-dot size-1 rounded-full bg-current"
+                          style={{ animationDelay: `${dot * 120}ms` }}
+                        />
+                      ))}
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    className={cn(
+                      "truncate text-xs",
+                      !isGroup && chat.online
+                        ? "font-medium text-emerald-600 dark:text-emerald-400"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {!isGroup && chat.online ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="size-1.5 rounded-full bg-emerald-500" />
+                        Online
+                      </span>
+                    ) : (
+                      statusText || `@${chat.username}`
+                    )}
+                  </span>
+                )}
+              </span>
+            </span>
+          </button>
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -243,15 +251,15 @@ const ChatConversationView = ({
             </>
           )}
 
-          {isGroup && onOpenGroupDetails && (
+          {onOpenConversationDetails && (
             <Button
               type="button"
               variant="ghost"
               size="icon"
               className="hidden size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground sm:inline-flex"
-              onClick={onOpenGroupDetails}
-              aria-label="Group details"
-              title="Group details"
+              onClick={onOpenConversationDetails}
+              aria-label="Conversation details"
+              title="Conversation details"
             >
               <Info className="size-[18px]" />
             </Button>
@@ -294,10 +302,10 @@ const ChatConversationView = ({
                 <History className="size-4" />
                 {showCallHistory ? "Hide call history" : "Call history"}
               </DropdownMenuItem>
-              {isGroup && onOpenGroupDetails && (
-                <DropdownMenuItem onClick={onOpenGroupDetails}>
+              {onOpenConversationDetails && (
+                <DropdownMenuItem onClick={onOpenConversationDetails}>
                   <Info className="size-4" />
-                  Group details
+                  Conversation details
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem

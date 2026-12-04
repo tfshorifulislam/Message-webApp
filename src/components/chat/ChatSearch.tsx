@@ -14,13 +14,15 @@ export function ChatSearch({
   value,
   onChange,
   placeholder = "Search...",
+  inputRef,
 }: ChatSearchProps) {
   return (
-    <InputGroup className="h-10 w-full rounded-xl border-transparent bg-muted/70 focus-within:bg-surface">
+    <InputGroup className="h-10 w-full rounded-xl border-transparent bg-muted/70 transition-all duration-200 focus-within:bg-surface focus-within:shadow-sm">
       <InputGroupAddon>
         <SearchIcon className="size-4 text-muted-foreground" />
       </InputGroupAddon>
       <InputGroupInput
+        ref={inputRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
