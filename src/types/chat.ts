@@ -250,6 +250,7 @@ export type ChatMessageInputProps = {
 
 export type ChatMessageListProps = {
   messages: Message[];
+  calls?: CallRecord[];
   currentUserId: string;
   isGroup?: boolean;
   participants?: ConversationParticipant[];

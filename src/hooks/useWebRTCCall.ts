@@ -548,7 +548,15 @@ export function useWebRTCCall({
 
     const handleIncoming = (payload: CallIncomingPayload) => {
       if (callStateRef.current !== "idle") {
-        socket.emit(SOCKET_EVENTS.CALL_BUSY, { callId: payload.call.id });
+        socket.emit(
+          SOCKET_EVENTS.CALL_BUSY,
+          { callId: payload.call.id },
+          (ack?: { ok?: boolean; data?: CallRecord }) => {
+            if (ack?.ok && ack.data) {
+              onCallRecordFinalizedRef.current?.(ack.data);
+            }
+          }
+        );
         return;
       }
       setCallError(null);

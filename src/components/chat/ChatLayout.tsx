@@ -640,9 +640,7 @@ const ChatLayout = () => {
         chat.type === "group"
           ? getConversationParticipants(chat.id)
           : Promise.resolve(null),
-        chat.type === "private"
-          ? getConversationCalls(chat.id, { limit: 30 })
-          : Promise.resolve(null),
+        getConversationCalls(chat.id, { limit: 50 }).catch(() => null),
       ]);
 
       for (const item of items) {
@@ -670,10 +668,15 @@ const ChatLayout = () => {
       }
 
       if (callHistory) {
-        setCallsByConversation((prev) => ({
-          ...prev,
-          [chat.id]: callHistory.items,
-        }));
+        setCallsByConversation((prev) => {
+          const existing = prev[chat.id] ?? [];
+          const serverIds = new Set(callHistory.items.map((c) => c.id));
+          const pendingLocal = existing.filter((c) => !serverIds.has(c.id));
+          return {
+            ...prev,
+            [chat.id]: [...pendingLocal, ...callHistory.items],
+          };
+        });
       }
 
       if (chat.unreadCount > 0) {

@@ -30,14 +30,8 @@ import {
 import ChatMessageList from "./ChatMessageList";
 import ChatMessageInput from "./ChatMessageInput";
 import { ChatConversationViewProps } from "@/types/chat";
+import { formatCallDuration } from "@/lib/callDisplay";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
-
-function formatCallDuration(seconds: number): string {
-  if (!seconds || seconds <= 0) return "";
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-}
 
 function formatLastSeen(isoString?: string): string {
   if (!isoString) return "";
@@ -464,6 +458,7 @@ const ChatConversationView = ({
       <ChatMessageList
         key={chat.id}
         messages={displayedMessages}
+        calls={showMessageSearch && normalizedMessageQuery ? [] : calls}
         currentUserId={currentUserId}
         isGroup={isGroup}
         participants={participants}

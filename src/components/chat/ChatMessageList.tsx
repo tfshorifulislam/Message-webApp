@@ -11,15 +11,24 @@ import {
   Loader2,
   MessageCircle,
   Pencil,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
   Reply,
   Trash2,
+  Video,
   X,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ChatMessageListProps, Message } from "@/types/chat";
+import { CallRecord, ChatMessageListProps, Message } from "@/types/chat";
+import {
+  getCallTimelineTimestamp,
+  getTimelineCallPresentation,
+  isFinalizedCall,
+} from "@/lib/callDisplay";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 function dateKey(iso: string): string {
@@ -85,6 +94,7 @@ function MessageStatusIcon({ status }: { status: Message["status"] }) {
 
 const ChatMessageList = ({
   messages,
+  calls = [],
   currentUserId,
   isGroup = false,
   participants = [],
@@ -115,7 +125,24 @@ const ChatMessageList = ({
     return map;
   }, [participants]);
 
+  const timelineCalls = useMemo(() => {
+    const finalized = calls.filter(isFinalizedCall);
+    if (!hasOlderMessages || messages.length === 0) {
+      return finalized;
+    }
+    const oldestMessageMs = new Date(messages[0].createdAt).getTime();
+    if (Number.isNaN(oldestMessageMs)) return finalized;
+    return finalized.filter((call) => {
+      const callMs = new Date(getCallTimelineTimestamp(call)).getTime();
+      return Number.isNaN(callMs) || callMs >= oldestMessageMs;
+    });
+  }, [calls, hasOlderMessages, messages]);
+
   const rows = useMemo(() => {
+    type TimelineItem =
+      | { kind: "message"; timestampMs: number; message: Message }
+      | { kind: "call"; timestampMs: number; timestampIso: string; call: CallRecord };
+
     type Row =
       | { type: "date"; key: string; label: string }
       | {
@@ -124,24 +151,62 @@ const ChatMessageList = ({
           message: Message;
           showSender: boolean;
           isLast: boolean;
+        }
+      | {
+          type: "call";
+          key: string;
+          call: CallRecord;
+          isLast: boolean;
         };
+
+    const items: TimelineItem[] = [
+      ...messages.map((message) => ({
+        kind: "message" as const,
+        timestampMs: new Date(message.createdAt).getTime() || 0,
+        message,
+      })),
+      ...timelineCalls.map((call) => {
+        const timestampIso = getCallTimelineTimestamp(call);
+        return {
+          kind: "call" as const,
+          timestampMs: new Date(timestampIso).getTime() || 0,
+          timestampIso,
+          call,
+        };
+      }),
+    ].sort((a, b) => a.timestampMs - b.timestampMs);
 
     const out: Row[] = [];
     let previousDateKey = "";
     let previousSender: string | null = null;
 
-    messages.forEach((message, index) => {
-      const key = dateKey(message.createdAt);
+    items.forEach((item, index) => {
+      const dateIso =
+        item.kind === "message" ? item.message.createdAt : item.timestampIso;
+      const key = dateKey(dateIso);
       if (key !== previousDateKey) {
         out.push({
           type: "date",
           key: `date-${key}`,
-          label: formatDateLabel(message.createdAt),
+          label: formatDateLabel(dateIso),
         });
         previousDateKey = key;
         previousSender = null;
       }
 
+      const isLast = index === items.length - 1;
+      if (item.kind === "call") {
+        out.push({
+          type: "call",
+          key: `call-${item.call.id}`,
+          call: item.call,
+          isLast,
+        });
+        previousSender = null;
+        return;
+      }
+
+      const message = item.message;
       const isMine = message.senderId === currentUserId;
       const showSender =
         isGroup && !isMine && previousSender !== message.senderId;
@@ -151,13 +216,13 @@ const ChatMessageList = ({
         key: message.id,
         message,
         showSender,
-        isLast: index === messages.length - 1,
+        isLast,
       });
       previousSender = message.senderId;
     });
 
     return out;
-  }, [messages, currentUserId, isGroup]);
+  }, [messages, timelineCalls, currentUserId, isGroup]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -183,7 +248,7 @@ const ChatMessageList = ({
     if (nearBottomRef.current) {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }
-  }, [messages.length]);
+  }, [messages.length, timelineCalls.length]);
 
   useEffect(() => {
     if (wasLoadingOlderRef.current && !isLoadingOlder) {
@@ -287,7 +352,7 @@ const ChatMessageList = ({
     );
   }
 
-  if (messages.length === 0) {
+  if (messages.length === 0 && timelineCalls.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
         <div className="flex size-16 items-center justify-center rounded-2xl bg-surface/90 shadow-sm ring-1 ring-border">
@@ -341,6 +406,81 @@ const ChatMessageList = ({
                   <span className="rounded-full border border-border/70 bg-surface/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground shadow-sm backdrop-blur">
                     {row.label}
                   </span>
+                </div>
+              );
+            }
+
+            if (row.type === "call") {
+              const presentation = getTimelineCallPresentation(
+                row.call,
+                currentUserId
+              );
+              return (
+                <div
+                  key={row.key}
+                  className={cn(
+                    "flex w-full items-center py-0.5",
+                    presentation.isOutgoing ? "justify-end" : "justify-start",
+                    row.isLast && "message-in"
+                  )}
+                >
+                  {!presentation.isOutgoing && isGroup && (
+                    <div className="w-7 shrink-0" />
+                  )}
+                  <div
+                    className={cn(
+                      "flex min-w-[210px] max-w-[84%] items-center gap-3 px-3.5 py-2.5 shadow-sm sm:max-w-[72%]",
+                      presentation.isOutgoing
+                        ? "rounded-2xl rounded-br-md bg-bubble-out text-bubble-out-foreground"
+                        : "rounded-2xl rounded-bl-md border border-border/70 bg-bubble-in text-bubble-in-foreground"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-9 shrink-0 items-center justify-center rounded-full",
+                        presentation.variant === "missed"
+                          ? "bg-destructive/12 text-destructive"
+                          : presentation.variant === "outgoing"
+                            ? "bg-emerald-600/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                            : "bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300"
+                      )}
+                    >
+                      {presentation.variant === "missed" ? (
+                        <PhoneMissed className="size-4" />
+                      ) : presentation.isVideo ? (
+                        <Video className="size-4" />
+                      ) : presentation.isOutgoing ? (
+                        <PhoneOutgoing className="size-4" />
+                      ) : (
+                        <PhoneIncoming className="size-4" />
+                      )}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={cn(
+                          "text-sm font-semibold leading-tight",
+                          presentation.variant === "missed" &&
+                            "text-destructive"
+                        )}
+                      >
+                        {presentation.title}
+                      </p>
+                      <div
+                        className={cn(
+                          "mt-0.5 flex items-center justify-between gap-3 text-[11px]",
+                          presentation.isOutgoing
+                            ? "text-bubble-out-foreground/70"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        <span className="truncate">{presentation.subtitle}</span>
+                        <span className="shrink-0 tabular-nums text-[10px]">
+                          {formatTime(presentation.timestampIso)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               );
             }
