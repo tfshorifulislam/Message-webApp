@@ -118,3 +118,26 @@ export async function pinConversation(
     }
   );
 }
+
+export async function acceptMessageRequest(
+  conversationId: string
+): Promise<Chat> {
+  const response = await apiRequest<DataResponse<Chat>>(
+    `/conversations/${encodeURIComponent(conversationId)}/request/accept`,
+    {
+      method: "POST",
+    }
+  );
+  return response.data;
+}
+
+export async function rejectMessageRequest(
+  conversationId: string
+): Promise<void> {
+  await apiRequest<PinConversationResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/request/reject`,
+    {
+      method: "POST",
+    }
+  );
+}

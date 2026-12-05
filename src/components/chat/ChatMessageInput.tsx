@@ -13,6 +13,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ChatMessageInputProps } from "@/types/chat";
+import { countMessageChars } from "@/lib/messageRequest";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 const TYPING_TIMEOUT_MS = 1500;
@@ -37,6 +38,12 @@ const ChatMessageInput = ({
   replyingTo = null,
   replySenderName = null,
   onCancelReply,
+  disabled = false,
+  disabledReason = null,
+  maxMessages = null,
+  usedMessages = 0,
+  maxCharacters = null,
+  usedCharacters = 0,
 }: ChatMessageInputProps) => {
   const [message, setMessage] = useState("");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -119,9 +126,22 @@ const ChatMessageInput = ({
     }, TYPING_TIMEOUT_MS);
   };
 
+  const trimmedMessage = message.trim();
+  const hasText = Boolean(trimmedMessage);
+  const currentCharCount = countMessageChars(trimmedMessage);
+  const projectedTotalChars = usedCharacters + currentCharCount;
+  const messageQuotaReached =
+    maxMessages !== null && usedMessages >= maxMessages;
+  const charQuotaAlreadyReached =
+    maxCharacters !== null && usedCharacters >= maxCharacters;
+  const exceedsCharQuota =
+    maxCharacters !== null && projectedTotalChars > maxCharacters;
+  const sendBlocked =
+    disabled || messageQuotaReached || charQuotaAlreadyReached || exceedsCharQuota;
+
   const handleSend = () => {
     const content = message.trim();
-    if (!content) return;
+    if (!content || sendBlocked) return;
 
     stopTyping();
     setShowEmojiPicker(false);
@@ -186,8 +206,6 @@ const ChatMessageInput = ({
     }
   };
 
-  const hasText = Boolean(message.trim());
-
   return (
     <div
       className={cn(
@@ -243,6 +261,14 @@ const ChatMessageInput = ({
         </p>
       )}
 
+      {(disabledReason || exceedsCharQuota) && (
+        <p className="mb-1.5 px-3 text-[11px] font-medium text-destructive">
+          {exceedsCharQuota
+            ? `Message request character limit exceeded (${projectedTotalChars}/${maxCharacters}).`
+            : disabledReason}
+        </p>
+      )}
+
       <input
         ref={fileInputRef}
         type="file"
@@ -257,6 +283,7 @@ const ChatMessageInput = ({
           type="button"
           variant="ghost"
           size="icon"
+          disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
           onClick={() => fileInputRef.current?.click()}
           className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
           aria-label="Attach file"
@@ -281,6 +308,7 @@ const ChatMessageInput = ({
           <Textarea
             ref={textareaRef}
             value={message}
+            disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
             onChange={(e) => handleChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -291,17 +319,35 @@ const ChatMessageInput = ({
                 onCancelReply?.();
               }
             }}
-            placeholder="Message"
+            placeholder={
+              messageQuotaReached || charQuotaAlreadyReached
+                ? "Message request limit reached"
+                : "Message"
+            }
             aria-label="Message"
             className="max-h-32 min-h-9 flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-sm leading-5 shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
             rows={1}
           />
         )}
 
+        {maxCharacters !== null && (
+          <span
+            className={cn(
+              "shrink-0 px-1 text-[11px] font-medium tabular-nums",
+              exceedsCharQuota || charQuotaAlreadyReached
+                ? "text-destructive"
+                : "text-muted-foreground"
+            )}
+          >
+            {projectedTotalChars}/{maxCharacters}
+          </span>
+        )}
+
         <Button
           type="button"
           variant="ghost"
           size="icon"
+          disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
           onClick={() => setShowEmojiPicker((prev) => !prev)}
           className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
           aria-label="Insert emoji"
@@ -314,7 +360,8 @@ const ChatMessageInput = ({
           <Button
             type="button"
             size="icon"
-            className="size-9 shrink-0 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95"
+            disabled={sendBlocked}
+            className="size-9 shrink-0 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={handleSend}
             aria-label="Send message"
             title="Send message"
@@ -326,6 +373,7 @@ const ChatMessageInput = ({
             type="button"
             variant={isRecording ? "destructive" : "ghost"}
             size="icon"
+            disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
             onClick={() => void handleToggleRecording()}
             className={
               isRecording

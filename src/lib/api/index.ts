@@ -15,12 +15,14 @@ export {
   type UpdateProfileInput,
 } from "./users.api";
 export {
+  acceptMessageRequest,
   createConversation,
   deleteConversation,
   getConversation,
   getConversationParticipants,
   listConversations,
   pinConversation,
+  rejectMessageRequest,
   type CreateConversationInput,
   type ListConversationsParams,
 } from "./conversations.api";

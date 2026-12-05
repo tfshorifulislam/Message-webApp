@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ChatConversationListProps, Chat } from "@/types/chat";
+import { isOutgoingMessageRequest } from "@/lib/messageRequest";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Skeleton } from "../ui/skeleton";
 import {
@@ -74,6 +75,7 @@ function ConversationSkeleton() {
 
 type ConversationRowProps = {
   chat: Chat;
+  currentUserId?: string;
   isActive: boolean;
   onSelectChat: (chat: Chat) => void;
   onPinToggle?: (chat: Chat) => void;
@@ -85,6 +87,7 @@ type ConversationRowProps = {
 
 function ConversationRow({
   chat,
+  currentUserId,
   isActive,
   onSelectChat,
   onPinToggle,
@@ -100,6 +103,9 @@ function ConversationRow({
   const isOnline = !isGroup && chat.online;
   const hasUnread = chat.unreadCount > 0;
   const canDelete = isGroup && chat.currentUserRole === "admin";
+  const isOutgoingRequest = Boolean(
+    currentUserId && isOutgoingMessageRequest(chat, currentUserId)
+  );
 
   const runAction = (action?: (chat: Chat) => void) => {
     setMenuOpen(false);
@@ -157,6 +163,11 @@ function ConversationRow({
               <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
                 {chat.name}
               </span>
+              {isOutgoingRequest && (
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                  Request
+                </span>
+              )}
               {chat.pinned && (
                 <Pin
                   className="size-3 shrink-0 rotate-45 text-muted-foreground"
@@ -270,6 +281,7 @@ const ChatConversationList = ({
   onLeaveGroup,
   onDeleteGroup,
   onDeleteConversation,
+  currentUserId,
 }: ChatConversationListProps) => {
   const sortedChats = [...chats].sort((a, b) => {
     const pinDiff = Number(b.pinned) - Number(a.pinned);
@@ -319,6 +331,7 @@ const ChatConversationList = ({
         <ConversationRow
           key={chat.id}
           chat={chat}
+          currentUserId={currentUserId}
           isActive={selectedChatId === chat.id}
           onSelectChat={onSelectChat}
           onPinToggle={onPinToggle}

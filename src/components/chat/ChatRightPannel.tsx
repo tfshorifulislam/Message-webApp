@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { useNotificationSoundSettings } from "@/hooks/useNotificationSoundSettings";
+import { isIncomingMessageRequest } from "@/lib/messageRequest";
 import ChatConversationList from "./ChatConversationList";
 import { ChatSearch } from "./ChatSearch";
 import { ThemeToggle } from "./ThemeToggle";
@@ -95,6 +96,24 @@ const ChatRightPannel = ({
     useState<Chat | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"chats" | "requests">("chats");
+
+  const incomingRequests = useMemo(
+    () =>
+      chats.filter((chat) => isIncomingMessageRequest(chat, currentUser.id)),
+    [chats, currentUser.id]
+  );
+
+  const regularChats = useMemo(
+    () =>
+      chats.filter((chat) => !isIncomingMessageRequest(chat, currentUser.id)),
+    [chats, currentUser.id]
+  );
+
+  const effectiveTab =
+    incomingRequests.length > 0 ? activeTab : "chats";
+  const visibleChats =
+    effectiveTab === "requests" ? incomingRequests : regularChats;
 
   const emptyState = useMemo(() => {
     if (searchQuery.trim()) {
@@ -103,8 +122,14 @@ const ChatRightPannel = ({
         description: "Try a different name or username.",
       };
     }
+    if (effectiveTab === "requests") {
+      return {
+        title: "No message requests",
+        description: "New message requests from people will appear here.",
+      };
+    }
     return undefined;
-  }, [searchQuery]);
+  }, [effectiveTab, searchQuery]);
 
   const openProfile = () => {
     setName(currentUser.name);
@@ -294,10 +319,42 @@ const ChatRightPannel = ({
           />
         </div>
 
+        {/* Message Requests Tab Switcher */}
+        {incomingRequests.length > 0 && (
+          <div className="mx-3 mb-2 grid grid-cols-2 gap-1 rounded-full bg-[#f1f3f5] p-1 dark:bg-muted/70">
+            <button
+              type="button"
+              onClick={() => setActiveTab("chats")}
+              className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                effectiveTab === "chats"
+                  ? "bg-white text-foreground shadow-sm dark:bg-surface"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Chats
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("requests")}
+              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                effectiveTab === "requests"
+                  ? "bg-white text-foreground shadow-sm dark:bg-surface"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <span>Requests</span>
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                {incomingRequests.length > 99 ? "99+" : incomingRequests.length}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Conversation list */}
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-20">
           <ChatConversationList
-            chats={chats}
+            chats={visibleChats}
+            currentUserId={currentUser.id}
             onSelectChat={onSelectChat}
             selectedChatId={selectedChatId}
             isLoading={isLoadingChats}

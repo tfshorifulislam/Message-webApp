@@ -16,6 +16,14 @@ import ConversationDetailsSidebar from "./ConversationDetailsSidebar";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 import { notificationSounds } from "@/lib/audio/notificationSounds";
+import {
+  countMessageChars,
+  getOutgoingRequestQuota,
+  isIncomingMessageRequest,
+  isOutgoingMessageRequest,
+  MESSAGE_REQUEST_MAX_CHARS,
+  MESSAGE_REQUEST_MAX_MESSAGES,
+} from "@/lib/messageRequest";
 
 const CallOverlay = dynamic(() => import("./CallOverlay"), { ssr: false });
 const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
@@ -23,6 +31,7 @@ const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
 });
 
 import {
+  acceptMessageRequest,
   ApiError,
   createConversation,
   deleteConversation,
@@ -38,6 +47,7 @@ import {
   listConversations,
   markConversationRead,
   pinConversation,
+  rejectMessageRequest,
   sendMessage,
   updateMyProfile,
 } from "@/lib/api";
@@ -54,6 +64,7 @@ import {
   SOCKET_EVENTS,
   type ConversationDeletedPayload,
   type ConversationReadPayload,
+  type ConversationRequestUpdatedPayload,
   type GroupMemberAddedPayload,
   type GroupMemberRemovedPayload,
   type GroupMemberRoleUpdatedPayload,
@@ -125,6 +136,7 @@ const ChatLayout = () => {
 
   const selectedChatIdRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
+  const countedRequestMsgIdsRef = useRef<Set<string>>(new Set());
 
   const removeConversationFromState = useCallback((conversationId: string) => {
     leaveConversationRoom(conversationId);
@@ -315,6 +327,14 @@ const ChatLayout = () => {
         emitMessageRead(incoming.id);
       }
 
+      const shouldCountForRequest = !countedRequestMsgIdsRef.current.has(
+        incoming.id
+      );
+      if (shouldCountForRequest) {
+        countedRequestMsgIdsRef.current.add(incoming.id);
+      }
+      const incomingCharCount = countMessageChars(incoming.content);
+
       setChats((prev) => {
         const exists = prev.some((c) => c.id === incoming.conversationId);
         if (!exists) {
@@ -330,6 +350,11 @@ const ChatLayout = () => {
 
         return prev.map((chat) => {
           if (chat.id !== incoming.conversationId) return chat;
+          const isPendingInitiatorMsg =
+            shouldCountForRequest &&
+            chat.type === "private" &&
+            chat.requestStatus === "pending" &&
+            incoming.senderId === chat.requestInitiatorId;
           return {
             ...chat,
             lastMessage: incoming.deletedAt
@@ -338,8 +363,29 @@ const ChatLayout = () => {
             lastMessageAt: incoming.createdAt,
             unreadCount:
               isCurrentChat || !isFromOther ? 0 : chat.unreadCount + 1,
+            requestMessageCount: isPendingInitiatorMsg
+              ? (chat.requestMessageCount ?? 0) + 1
+              : chat.requestMessageCount,
+            requestCharCount: isPendingInitiatorMsg
+              ? (chat.requestCharCount ?? 0) + incomingCharCount
+              : chat.requestCharCount,
           };
         });
+      });
+
+      setSelectedChat((prev) => {
+        if (!prev || prev.id !== incoming.conversationId) return prev;
+        const isPendingInitiatorMsg =
+          shouldCountForRequest &&
+          prev.type === "private" &&
+          prev.requestStatus === "pending" &&
+          incoming.senderId === prev.requestInitiatorId;
+        if (!isPendingInitiatorMsg) return prev;
+        return {
+          ...prev,
+          requestMessageCount: (prev.requestMessageCount ?? 0) + 1,
+          requestCharCount: (prev.requestCharCount ?? 0) + incomingCharCount,
+        };
       });
     };
 
@@ -608,6 +654,31 @@ const ChatLayout = () => {
       removeConversationFromState(payload.conversationId);
     };
 
+    const handleConversationRequestUpdated = (
+      payload: ConversationRequestUpdatedPayload
+    ) => {
+      if (
+        payload.requestStatus === "rejected" &&
+        payload.updatedBy === currentUserIdRef.current
+      ) {
+        removeConversationFromState(payload.conversationId);
+        return;
+      }
+
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === payload.conversationId
+            ? { ...chat, requestStatus: payload.requestStatus }
+            : chat
+        )
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, requestStatus: payload.requestStatus }
+          : prev
+      );
+    };
+
     socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -616,6 +687,10 @@ const ChatLayout = () => {
     socket.on(SOCKET_EVENTS.MESSAGE_STATUS, handleMessageStatus);
     socket.on(SOCKET_EVENTS.CONVERSATION_READ, handleConversationRead);
     socket.on(SOCKET_EVENTS.CONVERSATION_DELETED, handleConversationDeleted);
+    socket.on(
+      SOCKET_EVENTS.CONVERSATION_REQUEST_UPDATED,
+      handleConversationRequestUpdated
+    );
     socket.on(SOCKET_EVENTS.TYPING_START, handleTypingStart);
     socket.on(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
     socket.on(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
@@ -638,6 +713,10 @@ const ChatLayout = () => {
       socket.off(SOCKET_EVENTS.MESSAGE_STATUS, handleMessageStatus);
       socket.off(SOCKET_EVENTS.CONVERSATION_READ, handleConversationRead);
       socket.off(SOCKET_EVENTS.CONVERSATION_DELETED, handleConversationDeleted);
+      socket.off(
+        SOCKET_EVENTS.CONVERSATION_REQUEST_UPDATED,
+        handleConversationRequestUpdated
+      );
       socket.off(SOCKET_EVENTS.TYPING_START, handleTypingStart);
       socket.off(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
       socket.off(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
@@ -691,6 +770,7 @@ const ChatLayout = () => {
 
       for (const item of items) {
         notificationSounds.markSeen(item.id, "incoming");
+        countedRequestMsgIdsRef.current.add(item.id);
       }
 
       setMessages((prev) => ({
@@ -803,9 +883,36 @@ const ChatLayout = () => {
   const handleSendMessage = (content: string) => {
     if (!selectedChat || !currentUser || !content.trim()) return;
 
+    const trimmed = content.trim();
+    if (selectedChat.type === "private") {
+      if (selectedChat.requestStatus === "rejected") {
+        setErrorBanner("This message request was declined.");
+        return;
+      }
+      if (isIncomingMessageRequest(selectedChat, currentUser.id)) {
+        setErrorBanner("Accept the message request before replying.");
+        return;
+      }
+      if (isOutgoingMessageRequest(selectedChat, currentUser.id)) {
+        const quota = getOutgoingRequestQuota(selectedChat);
+        const charLen = countMessageChars(trimmed);
+        if (quota.messagesRemaining <= 0) {
+          setErrorBanner(
+            `Message request limit reached: maximum ${MESSAGE_REQUEST_MAX_MESSAGES} messages allowed before acceptance.`
+          );
+          return;
+        }
+        if (charLen > quota.charsRemaining) {
+          setErrorBanner(
+            `Message request limit reached: combined messages cannot exceed ${MESSAGE_REQUEST_MAX_CHARS} characters before acceptance.`
+          );
+          return;
+        }
+      }
+    }
+
     notificationSounds.unlock();
     const conversationId = selectedChat.id;
-    const trimmed = content.trim();
     const replyToId = replyingTo?.id ?? undefined;
     setReplyingTo(null);
     const tempId = `temp-${crypto.randomUUID()}`;
@@ -839,6 +946,14 @@ const ChatLayout = () => {
 
     const reconcileSentMessage = (saved: Message) => {
       notificationSounds.playOutgoing(saved.id);
+      const shouldCountForRequest = !countedRequestMsgIdsRef.current.has(
+        saved.id
+      );
+      if (shouldCountForRequest) {
+        countedRequestMsgIdsRef.current.add(saved.id);
+      }
+      const savedChars = countMessageChars(saved.content);
+
       setMessages((prev) => {
         const current = prev[conversationId] ?? [];
         const withoutTemp = current.filter((m) => m.id !== tempId);
@@ -847,6 +962,40 @@ const ChatLayout = () => {
           [conversationId]: upsertMessageList(withoutTemp, saved),
         };
       });
+
+      if (shouldCountForRequest) {
+        setChats((prev) =>
+          prev.map((chat) => {
+            if (
+              chat.id !== conversationId ||
+              chat.type !== "private" ||
+              chat.requestStatus !== "pending"
+            ) {
+              return chat;
+            }
+            return {
+              ...chat,
+              requestMessageCount: (chat.requestMessageCount ?? 0) + 1,
+              requestCharCount: (chat.requestCharCount ?? 0) + savedChars,
+            };
+          })
+        );
+        setSelectedChat((prev) => {
+          if (
+            !prev ||
+            prev.id !== conversationId ||
+            prev.type !== "private" ||
+            prev.requestStatus !== "pending"
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            requestMessageCount: (prev.requestMessageCount ?? 0) + 1,
+            requestCharCount: (prev.requestCharCount ?? 0) + savedChars,
+          };
+        });
+      }
     };
 
     const removeTempOnError = (message: string) => {
@@ -890,6 +1039,18 @@ const ChatLayout = () => {
         ),
       };
     });
+    if (selectedChat?.id === updated.conversationId && selectedChat.requestStatus === "pending") {
+      void getConversation(updated.conversationId)
+        .then((refreshed) => {
+          setChats((prev) =>
+            prev.map((c) => (c.id === refreshed.id ? refreshed : c))
+          );
+          setSelectedChat((prev) =>
+            prev && prev.id === refreshed.id ? refreshed : prev
+          );
+        })
+        .catch(() => {});
+    }
   };
 
   const handleDeleteMessage = async (messageId: string) => {
@@ -915,6 +1076,33 @@ const ChatLayout = () => {
     setSelectedChat((prev) =>
       prev && prev.id === conversationId ? { ...prev, pinned } : prev
     );
+  };
+
+  const handleAcceptRequest = async (conversationId: string) => {
+    try {
+      const updated = await acceptMessageRequest(conversationId);
+      setChats((prev) =>
+        prev.map((chat) => (chat.id === updated.id ? updated : chat))
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === updated.id ? updated : prev
+      );
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to accept message request"
+      );
+    }
+  };
+
+  const handleRejectRequest = async (conversationId: string) => {
+    try {
+      await rejectMessageRequest(conversationId);
+      removeConversationFromState(conversationId);
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to reject message request"
+      );
+    }
   };
 
   const handleMarkRead = async (conversationId: string) => {
@@ -1087,6 +1275,8 @@ const ChatLayout = () => {
               onEditMessage={handleEditMessage}
               onDeleteMessage={handleDeleteMessage}
               onTogglePin={handleTogglePin}
+              onAcceptRequest={handleAcceptRequest}
+              onRejectRequest={handleRejectRequest}
               onTypingChange={handleTypingChange}
               onOpenConversationDetails={() => setConversationDetailsOpen(true)}
               onStartCall={handleStartCall}

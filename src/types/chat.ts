@@ -38,6 +38,8 @@ export type ChatParticipant = {
   lastSeen: string;
 };
 
+export type MessageRequestStatus = "pending" | "accepted" | "rejected";
+
 export type Chat = {
   id: string;
   type: "private" | "group";
@@ -48,6 +50,10 @@ export type Chat = {
   createdBy: string | null;
   memberCount: number;
   currentUserRole: ConversationRole | null;
+  requestStatus?: MessageRequestStatus;
+  requestInitiatorId?: string | null;
+  requestMessageCount?: number;
+  requestCharCount?: number;
   lastMessage: string;
   lastMessageAt: string | null;
   unreadCount: number;
@@ -210,6 +216,7 @@ export type ChatConversationListProps = {
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
   onDeleteConversation?: (chat: Chat) => void;
+  currentUserId?: string;
 };
 
 export type ChatConversationViewProps = {
@@ -227,6 +234,8 @@ export type ChatConversationViewProps = {
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
+  onAcceptRequest?: (conversationId: string) => Promise<void>;
+  onRejectRequest?: (conversationId: string) => Promise<void>;
   onTypingChange?: (isTyping: boolean) => void;
   onOpenConversationDetails?: () => void;
   onStartCall?: (callType: CallType) => void;
@@ -246,6 +255,12 @@ export type ChatMessageInputProps = {
   replyingTo?: Message | null;
   replySenderName?: string | null;
   onCancelReply?: () => void;
+  disabled?: boolean;
+  disabledReason?: string | null;
+  maxMessages?: number | null;
+  usedMessages?: number;
+  maxCharacters?: number | null;
+  usedCharacters?: number;
 };
 
 export type ChatMessageListProps = {

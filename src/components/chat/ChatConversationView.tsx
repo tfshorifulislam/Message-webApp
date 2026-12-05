@@ -31,6 +31,13 @@ import ChatMessageList from "./ChatMessageList";
 import ChatMessageInput from "./ChatMessageInput";
 import { ChatConversationViewProps } from "@/types/chat";
 import { formatCallDuration } from "@/lib/callDisplay";
+import {
+  getOutgoingRequestQuota,
+  isIncomingMessageRequest,
+  isOutgoingMessageRequest,
+  MESSAGE_REQUEST_MAX_CHARS,
+  MESSAGE_REQUEST_MAX_MESSAGES,
+} from "@/lib/messageRequest";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 function formatLastSeen(isoString?: string): string {
@@ -58,6 +65,8 @@ const ChatConversationView = ({
   onEditMessage,
   onDeleteMessage,
   onTogglePin,
+  onAcceptRequest,
+  onRejectRequest,
   onTypingChange,
   onOpenConversationDetails,
   onStartCall,
@@ -73,7 +82,15 @@ const ChatConversationView = ({
   const [showCallHistory, setShowCallHistory] = useState(false);
   const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [messageSearchQuery, setMessageSearchQuery] = useState("");
+  const [requestBusy, setRequestBusy] = useState<"accept" | "reject" | null>(
+    null
+  );
   const isGroup = chat.type === "group";
+  const incomingRequest = isIncomingMessageRequest(chat, currentUserId);
+  const outgoingRequest = isOutgoingMessageRequest(chat, currentUserId);
+  const requestRejected =
+    chat.type === "private" && chat.requestStatus === "rejected";
+  const requestQuota = outgoingRequest ? getOutgoingRequestQuota(chat) : null;
   const onlineCount = isGroup
     ? participants.filter((p) => p.online).length
     : 0;
@@ -471,14 +488,122 @@ const ChatConversationView = ({
         onLoadOlder={onLoadOlder}
       />
 
-      {/* Input */}
-      <ChatMessageInput
-        onSend={onSendMessage}
-        onTypingChange={onTypingChange}
-        replyingTo={replyingTo}
-        replySenderName={replySenderName}
-        onCancelReply={onCancelReply}
-      />
+      {/* Input / Message Request Controls */}
+      {incomingRequest ? (
+        <div
+          className={cn(
+            CHAT_CONTENT_CONTAINER_CLASS,
+            "shrink-0 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          )}
+        >
+          <div className="flex flex-col gap-3 rounded-2xl border border-black/[0.06] bg-white px-4 py-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.06)] dark:border-white/10 dark:bg-surface sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                Message request from {chat.name}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Accept to reply and unlock full messaging, or reject to decline.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={requestBusy !== null}
+                onClick={async () => {
+                  if (!onRejectRequest) return;
+                  setRequestBusy("reject");
+                  try {
+                    await onRejectRequest(chat.id);
+                  } finally {
+                    setRequestBusy(null);
+                  }
+                }}
+                className="cursor-pointer rounded-full px-4 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                {requestBusy === "reject" ? "Rejecting..." : "Reject"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={requestBusy !== null}
+                onClick={async () => {
+                  if (!onAcceptRequest) return;
+                  setRequestBusy("accept");
+                  try {
+                    await onAcceptRequest(chat.id);
+                  } finally {
+                    setRequestBusy(null);
+                  }
+                }}
+                className="cursor-pointer rounded-full bg-primary px-5 text-primary-foreground"
+              >
+                {requestBusy === "accept" ? "Accepting..." : "Accept"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : requestRejected ? (
+        <div
+          className={cn(
+            CHAT_CONTENT_CONTAINER_CLASS,
+            "shrink-0 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          )}
+        >
+          <div className="rounded-2xl border border-black/[0.06] bg-white px-4 py-3 text-center text-xs text-muted-foreground shadow-[0_2px_12px_rgba(0,0,0,0.06)] dark:border-white/10 dark:bg-surface">
+            This message request was declined. You can no longer send messages here.
+          </div>
+        </div>
+      ) : (
+        <>
+          {outgoingRequest && requestQuota && (
+            <div className={cn(CHAT_CONTENT_CONTAINER_CLASS, "shrink-0 pt-1")}>
+              <div className="rounded-xl border border-black/[0.06] bg-white/90 px-3.5 py-2 text-center text-xs text-muted-foreground shadow-sm dark:border-white/10 dark:bg-surface/90">
+                {requestQuota.limitReached ? (
+                  <span>
+                    Message request limit reached · Waiting for{" "}
+                    <strong className="font-semibold text-foreground">
+                      {chat.name}
+                    </strong>{" "}
+                    to accept
+                  </span>
+                ) : (
+                  <span>
+                    Message request ·{" "}
+                    <strong className="font-semibold text-foreground">
+                      {requestQuota.messagesRemaining}/{MESSAGE_REQUEST_MAX_MESSAGES}
+                    </strong>{" "}
+                    messages left ·{" "}
+                    <strong className="font-semibold text-foreground">
+                      {requestQuota.charsRemaining}/{MESSAGE_REQUEST_MAX_CHARS}
+                    </strong>{" "}
+                    characters left
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          <ChatMessageInput
+            onSend={onSendMessage}
+            onTypingChange={onTypingChange}
+            replyingTo={replyingTo}
+            replySenderName={replySenderName}
+            onCancelReply={onCancelReply}
+            disabled={Boolean(requestQuota?.limitReached)}
+            disabledReason={
+              requestQuota?.limitReached
+                ? `Limit reached (${MESSAGE_REQUEST_MAX_MESSAGES} messages / ${MESSAGE_REQUEST_MAX_CHARS} characters max before acceptance).`
+                : null
+            }
+            maxMessages={outgoingRequest ? MESSAGE_REQUEST_MAX_MESSAGES : null}
+            usedMessages={requestQuota?.messagesUsed ?? 0}
+            maxCharacters={outgoingRequest ? MESSAGE_REQUEST_MAX_CHARS : null}
+            usedCharacters={requestQuota?.charsUsed ?? 0}
+          />
+        </>
+      )}
     </section>
   );
 };

@@ -11,6 +11,7 @@ import type {
   GroupCallParticipant,
   Message,
   MessageContentType,
+  MessageRequestStatus,
   MessageStatus,
 } from "@/types/chat";
 
@@ -24,6 +25,7 @@ export const SOCKET_EVENTS = {
   CONVERSATION_LEAVE: "conversation:leave",
   CONVERSATION_READ: "conversation:read",
   CONVERSATION_DELETED: "conversation:deleted",
+  CONVERSATION_REQUEST_UPDATED: "conversation:request_updated",
   GROUP_JOIN: "group:join",
   GROUP_LEAVE: "group:leave",
   GROUP_UPDATED: "group:updated",
@@ -100,6 +102,12 @@ export type ConversationReadPayload = {
 export type ConversationDeletedPayload = {
   conversationId: string;
   deletedBy: string;
+};
+
+export type ConversationRequestUpdatedPayload = {
+  conversationId: string;
+  requestStatus: MessageRequestStatus;
+  updatedBy: string;
 };
 
 export type TypingPayload = {
