@@ -39,6 +39,7 @@ export type ChatParticipant = {
 };
 
 export type MessageRequestStatus = "pending" | "accepted" | "rejected";
+export type RelationshipStatus = "pending" | "accepted" | "blocked";
 
 export type Chat = {
   id: string;
@@ -50,6 +51,7 @@ export type Chat = {
   createdBy: string | null;
   memberCount: number;
   currentUserRole: ConversationRole | null;
+  relationshipStatus?: RelationshipStatus;
   requestStatus?: MessageRequestStatus;
   requestInitiatorId?: string | null;
   requestMessageCount?: number;

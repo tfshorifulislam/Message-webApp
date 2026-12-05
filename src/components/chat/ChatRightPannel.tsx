@@ -579,7 +579,7 @@ const ChatRightPannel = ({
           <DialogHeader>
             <DialogTitle>Delete conversation?</DialogTitle>
             <DialogDescription>
-              {`This will permanently delete "${pendingConversationDelete?.name ?? "this conversation"}" and all its messages and call history. This action cannot be undone.`}
+              {`This will delete your chat history with "${pendingConversationDelete?.name ?? "this conversation"}" from your conversation list. Other participants' messages and your relationship won't be affected.`}
             </DialogDescription>
           </DialogHeader>
 

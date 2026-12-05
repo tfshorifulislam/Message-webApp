@@ -13,6 +13,7 @@ import type {
   MessageContentType,
   MessageRequestStatus,
   MessageStatus,
+  RelationshipStatus,
 } from "@/types/chat";
 
 const RAW_SOCKET_URL =
@@ -107,6 +108,7 @@ export type ConversationDeletedPayload = {
 export type ConversationRequestUpdatedPayload = {
   conversationId: string;
   requestStatus: MessageRequestStatus;
+  relationshipStatus?: RelationshipStatus;
   updatedBy: string;
 };
 

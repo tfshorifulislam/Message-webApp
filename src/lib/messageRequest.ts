@@ -11,9 +11,10 @@ export function isIncomingMessageRequest(
   chat: Chat,
   currentUserId: string
 ): boolean {
+  const status = chat.relationshipStatus ?? chat.requestStatus;
   return (
     chat.type === "private" &&
-    chat.requestStatus === "pending" &&
+    status === "pending" &&
     Boolean(chat.requestInitiatorId) &&
     chat.requestInitiatorId !== currentUserId
   );
@@ -23,9 +24,10 @@ export function isOutgoingMessageRequest(
   chat: Chat,
   currentUserId: string
 ): boolean {
+  const status = chat.relationshipStatus ?? chat.requestStatus;
   return (
     chat.type === "private" &&
-    chat.requestStatus === "pending" &&
+    status === "pending" &&
     chat.requestInitiatorId === currentUserId
   );
 }

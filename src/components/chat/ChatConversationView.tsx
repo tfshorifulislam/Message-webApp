@@ -89,7 +89,9 @@ const ChatConversationView = ({
   const incomingRequest = isIncomingMessageRequest(chat, currentUserId);
   const outgoingRequest = isOutgoingMessageRequest(chat, currentUserId);
   const requestRejected =
-    chat.type === "private" && chat.requestStatus === "rejected";
+    chat.type === "private" &&
+    (chat.relationshipStatus === "blocked" ||
+      chat.requestStatus === "rejected");
   const requestQuota = outgoingRequest ? getOutgoingRequestQuota(chat) : null;
   const onlineCount = isGroup
     ? participants.filter((p) => p.online).length

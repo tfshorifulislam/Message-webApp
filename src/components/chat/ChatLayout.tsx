@@ -668,13 +668,29 @@ const ChatLayout = () => {
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === payload.conversationId
-            ? { ...chat, requestStatus: payload.requestStatus }
+            ? {
+                ...chat,
+                requestStatus: payload.requestStatus,
+                relationshipStatus:
+                  payload.relationshipStatus ??
+                  (payload.requestStatus === "rejected"
+                    ? "blocked"
+                    : payload.requestStatus),
+              }
             : chat
         )
       );
       setSelectedChat((prev) =>
         prev && prev.id === payload.conversationId
-          ? { ...prev, requestStatus: payload.requestStatus }
+          ? {
+              ...prev,
+              requestStatus: payload.requestStatus,
+              relationshipStatus:
+                payload.relationshipStatus ??
+                (payload.requestStatus === "rejected"
+                  ? "blocked"
+                  : payload.requestStatus),
+            }
           : prev
       );
     };
@@ -885,7 +901,10 @@ const ChatLayout = () => {
 
     const trimmed = content.trim();
     if (selectedChat.type === "private") {
-      if (selectedChat.requestStatus === "rejected") {
+      if (
+        selectedChat.relationshipStatus === "blocked" ||
+        selectedChat.requestStatus === "rejected"
+      ) {
         setErrorBanner("This message request was declined.");
         return;
       }
