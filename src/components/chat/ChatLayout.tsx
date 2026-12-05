@@ -15,6 +15,7 @@ import CreateGroupModal from "./CreateGroupModal";
 import ConversationDetailsSidebar from "./ConversationDetailsSidebar";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
+import { notificationSounds } from "@/lib/audio/notificationSounds";
 
 const CallOverlay = dynamic(() => import("./CallOverlay"), { ssr: false });
 const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
@@ -213,6 +214,8 @@ const ChatLayout = () => {
 
     let cancelled = false;
     const socket = getSocket();
+    notificationSounds.syncFromStorage();
+    notificationSounds.attachPassiveUnlock();
 
     const connectWithToken = async () => {
       try {
@@ -260,7 +263,13 @@ const ChatLayout = () => {
 
       const isCurrentChat =
         selectedChatIdRef.current === incoming.conversationId;
-      const isFromOther = incoming.senderId !== currentUserIdRef.current;
+      const isFromOther =
+        Boolean(currentUserIdRef.current) &&
+        incoming.senderId !== currentUserIdRef.current;
+
+      if (isFromOther && !incoming.deletedAt) {
+        notificationSounds.playIncoming(incoming.id);
+      }
 
       if (isCurrentChat && isFromOther) {
         emitMessageRead(incoming.id);
@@ -636,6 +645,10 @@ const ChatLayout = () => {
           : Promise.resolve(null),
       ]);
 
+      for (const item of items) {
+        notificationSounds.markSeen(item.id, "incoming");
+      }
+
       setMessages((prev) => ({
         ...prev,
         [chat.id]: items,
@@ -741,6 +754,7 @@ const ChatLayout = () => {
   const handleSendMessage = (content: string) => {
     if (!selectedChat || !currentUser || !content.trim()) return;
 
+    notificationSounds.unlock();
     const conversationId = selectedChat.id;
     const trimmed = content.trim();
     const replyToId = replyingTo?.id ?? undefined;
@@ -775,6 +789,7 @@ const ChatLayout = () => {
     );
 
     const reconcileSentMessage = (saved: Message) => {
+      notificationSounds.playOutgoing(saved.id);
       setMessages((prev) => {
         const current = prev[conversationId] ?? [];
         const withoutTemp = current.filter((m) => m.id !== tempId);

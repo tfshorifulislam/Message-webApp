@@ -1,3 +1,18 @@
+import {
+  attachWindowGestureListener,
+  createDefaultAudioContext,
+  spawnChimeVoice,
+  type ActiveAudioVoice,
+  type AudioContextLike,
+} from "../audio/webAudio";
+
+export type {
+  AudioContextLike,
+  AudioGainParamLike,
+  GainNodeLike,
+  OscillatorNodeLike,
+} from "../audio/webAudio";
+
 export type RingtoneMode = "none" | "outgoing" | "incoming";
 export type RingtoneSource = "direct" | "group";
 
@@ -55,7 +70,6 @@ const TONE_PATTERNS: Record<Exclude<RingtoneMode, "none">, TonePattern> = {
   incoming: {
     cycleMs: 3200,
     segments: [
-      // Phrase A: gentle rising Fmaj9 chime
       {
         offsetMs: 0,
         durationMs: 320,
@@ -90,7 +104,6 @@ const TONE_PATTERNS: Record<Exclude<RingtoneMode, "none">, TonePattern> = {
         gain: 0.065,
         warmHarmonic: true,
       },
-      // Phrase B: soft resolving echo
       {
         offsetMs: 1220,
         durationMs: 320,
@@ -122,64 +135,10 @@ const TONE_PATTERNS: Record<Exclude<RingtoneMode, "none">, TonePattern> = {
   },
 };
 
-export interface AudioGainParamLike {
-  setValueAtTime(value: number, startTime: number): void;
-  linearRampToValueAtTime(value: number, endTime: number): void;
-  exponentialRampToValueAtTime?(value: number, endTime: number): void;
-  cancelScheduledValues(cancelTime: number): void;
-}
-
-export interface GainNodeLike {
-  gain: AudioGainParamLike;
-  connect(destination: unknown): void;
-  disconnect(): void;
-}
-
-export interface OscillatorNodeLike {
-  type: OscillatorType;
-  frequency: { setValueAtTime(value: number, startTime: number): void };
-  onended: (() => void) | null;
-  connect(destination: unknown): void;
-  start(when?: number): void;
-  stop(when?: number): void;
-  disconnect(): void;
-}
-
-export interface AudioContextLike {
-  readonly state: AudioContextState | string;
-  readonly currentTime: number;
-  readonly destination: unknown;
-  resume(): Promise<void>;
-  close?(): Promise<void>;
-  createOscillator(): OscillatorNodeLike;
-  createGain(): GainNodeLike;
-}
-
 export type RingtoneControllerDeps = {
   createAudioContext?: () => AudioContextLike | null;
   onError?: (error: unknown) => void;
 };
-
-type ActiveVoice = {
-  stop: () => void;
-};
-
-const GESTURE_EVENTS = ["pointerdown", "keydown", "touchstart", "click"] as const;
-
-function defaultCreateAudioContext(): AudioContextLike | null {
-  if (typeof window === "undefined") return null;
-  const win = window as unknown as {
-    AudioContext?: typeof AudioContext;
-    webkitAudioContext?: typeof AudioContext;
-  };
-  const Ctor = win.AudioContext ?? win.webkitAudioContext;
-  if (!Ctor) return null;
-  try {
-    return new Ctor() as unknown as AudioContextLike;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Coordinates call ringtone (incoming) and ringback (outgoing) audio playback.
@@ -201,14 +160,14 @@ export class RingtoneController {
 
   private cycleTimer: ReturnType<typeof setInterval> | null = null;
   private segmentTimers = new Set<ReturnType<typeof setTimeout>>();
-  private activeVoices = new Set<ActiveVoice>();
+  private activeVoices = new Set<ActiveAudioVoice>();
 
   private detachActiveUnlock: (() => void) | null = null;
   private passiveUnlockAttached = false;
 
   constructor(deps: RingtoneControllerDeps = {}) {
     this.createAudioContext =
-      deps.createAudioContext ?? defaultCreateAudioContext;
+      deps.createAudioContext ?? createDefaultAudioContext;
     this.onError = deps.onError;
   }
 
@@ -219,21 +178,10 @@ export class RingtoneController {
   attachPassiveUnlock(): void {
     if (this.passiveUnlockAttached || typeof window === "undefined") return;
     this.passiveUnlockAttached = true;
-
-    const handleGesture = () => {
+    attachWindowGestureListener(() => {
       this.passiveUnlockAttached = false;
-      for (const evt of GESTURE_EVENTS) {
-        window.removeEventListener(evt, handleGesture, true);
-      }
       this.unlock();
-    };
-
-    for (const evt of GESTURE_EVENTS) {
-      window.addEventListener(evt, handleGesture, {
-        capture: true,
-        passive: true,
-      });
-    }
+    });
   }
 
   /**
@@ -354,8 +302,8 @@ export class RingtoneController {
       if (token !== this.playbackToken || this.activeMode !== mode) return;
       if (this.detachActiveUnlock || typeof window === "undefined") return;
 
-      const onGesture = () => {
-        this.detachUnlockListeners();
+      this.detachActiveUnlock = attachWindowGestureListener(() => {
+        this.detachActiveUnlock = null;
         if (token !== this.playbackToken || this.activeMode !== mode) return;
         try {
           void Promise.resolve(ctx.resume())
@@ -370,19 +318,7 @@ export class RingtoneController {
         } catch (err) {
           this.onError?.(err);
         }
-      };
-
-      for (const evt of GESTURE_EVENTS) {
-        window.addEventListener(evt, onGesture, {
-          capture: true,
-          passive: true,
-        });
-      }
-      this.detachActiveUnlock = () => {
-        for (const evt of GESTURE_EVENTS) {
-          window.removeEventListener(evt, onGesture, true);
-        }
-      };
+      });
     };
 
     try {
@@ -435,94 +371,36 @@ export class RingtoneController {
     const durationSec = segment.durationMs / 1000;
     const now = ctx.currentTime;
 
+    const trackVoice = (
+      frequency: number,
+      peakGain: number,
+      voiceDurationSec: number
+    ) => {
+      const voice = spawnChimeVoice({
+        ctx,
+        frequency,
+        peakGain,
+        startTime: now,
+        durationSec: voiceDurationSec,
+        onCleanup: (v) => this.activeVoices.delete(v),
+        onError: this.onError,
+      });
+      if (voice) {
+        this.activeVoices.add(voice);
+      }
+    };
+
     for (const note of segment.notes) {
       const peakGain = Math.max(0.0005, segment.gain * (note.weight ?? 1));
-      this.spawnChimeVoice(ctx, note.frequency, peakGain, now, durationSec);
+      trackVoice(note.frequency, peakGain, durationSec);
 
-      // Soft 2nd harmonic decays faster for a warm electric-chime timbre
       if (segment.warmHarmonic) {
-        this.spawnChimeVoice(
-          ctx,
+        trackVoice(
           note.frequency * 2,
           Math.max(0.0005, peakGain * 0.2),
-          now,
           durationSec * 0.65
         );
       }
-    }
-  }
-
-  private spawnChimeVoice(
-    ctx: AudioContextLike,
-    frequency: number,
-    peakGain: number,
-    startTime: number,
-    durationSec: number
-  ): void {
-    const attackSec = Math.min(0.018, durationSec * 0.15);
-    const stopAt = startTime + durationSec;
-
-    try {
-      const osc = ctx.createOscillator();
-      const gainNode = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(frequency, startTime);
-
-      gainNode.gain.setValueAtTime(0.0001, startTime);
-      gainNode.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
-      if (typeof gainNode.gain.exponentialRampToValueAtTime === "function") {
-        gainNode.gain.exponentialRampToValueAtTime(0.0001, stopAt);
-      } else {
-        gainNode.gain.linearRampToValueAtTime(0.0001, stopAt);
-      }
-
-      osc.connect(gainNode);
-      gainNode.connect(ctx.destination);
-
-      let stopped = false;
-      const voice: ActiveVoice = {
-        stop: () => {
-          if (stopped) return;
-          stopped = true;
-          this.activeVoices.delete(voice);
-          try {
-            const t = ctx.currentTime;
-            gainNode.gain.cancelScheduledValues(t);
-            gainNode.gain.setValueAtTime(0, t);
-          } catch {
-            // Ignore gain cleanup errors
-          }
-          try {
-            osc.stop();
-          } catch {
-            // Ignore if already stopped
-          }
-          try {
-            osc.disconnect();
-            gainNode.disconnect();
-          } catch {
-            // Ignore disconnect errors
-          }
-        },
-      };
-
-      this.activeVoices.add(voice);
-      osc.onended = () => {
-        if (stopped) return;
-        stopped = true;
-        this.activeVoices.delete(voice);
-        try {
-          osc.disconnect();
-          gainNode.disconnect();
-        } catch {
-          // Ignore disconnect errors
-        }
-      };
-
-      osc.start(startTime);
-      osc.stop(stopAt + 0.02);
-    } catch (err) {
-      this.onError?.(err);
     }
   }
 

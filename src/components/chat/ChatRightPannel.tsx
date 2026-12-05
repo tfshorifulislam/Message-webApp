@@ -3,6 +3,8 @@
 import { useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   Check,
   Contact,
   LogOut,
@@ -44,6 +46,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/components/providers/ThemeProvider";
+import { useNotificationSoundSettings } from "@/hooks/useNotificationSoundSettings";
 import ChatConversationList from "./ChatConversationList";
 import { ChatSearch } from "./ChatSearch";
 import { ThemeToggle } from "./ThemeToggle";
@@ -75,6 +78,8 @@ const ChatRightPannel = ({
   onError,
 }: RightPannelProps) => {
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { muted: soundsMuted, toggleMuted: toggleSoundsMuted } =
+    useNotificationSoundSettings();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -259,6 +264,14 @@ const ChatRightPannel = ({
                 )}
                 {resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleSoundsMuted}>
+                {soundsMuted ? (
+                  <BellOff className="size-4" />
+                ) : (
+                  <Bell className="size-4" />
+                )}
+                {soundsMuted ? "Unmute sounds" : "Mute sounds"}
+              </DropdownMenuItem>
 
               <DropdownMenuSeparator />
 
@@ -429,6 +442,39 @@ const ChatRightPannel = ({
             <div className="flex items-center justify-between border-b px-4 py-2.5">
               <span className="text-[15px] font-medium">Appearance</span>
               <ThemeToggle />
+            </div>
+
+            <div className="flex items-center justify-between border-b px-4 py-2.5">
+              <div>
+                <span className="text-[15px] font-medium">Notifications</span>
+                <p className="text-xs text-muted-foreground">
+                  {soundsMuted ? "Message sounds muted" : "Message sounds on"}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={toggleSoundsMuted}
+                aria-label={
+                  soundsMuted
+                    ? "Unmute notification sounds"
+                    : "Mute notification sounds"
+                }
+                aria-pressed={!soundsMuted}
+                title={
+                  soundsMuted
+                    ? "Unmute notification sounds"
+                    : "Mute notification sounds"
+                }
+                className="cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              >
+                {soundsMuted ? (
+                  <BellOff className="size-4" />
+                ) : (
+                  <Bell className="size-4" />
+                )}
+              </Button>
             </div>
 
             <button
