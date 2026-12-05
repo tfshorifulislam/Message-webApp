@@ -193,7 +193,7 @@ const ChatRightPannel = ({
 
   return (
     <>
-      <aside className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl bg-white text-sidebar-foreground shadow-[0_8px_30px_rgb(0,0,0,0.08)] ring-1 ring-black/[0.06] dark:bg-sidebar dark:ring-white/10 md:w-[350px] lg:w-[372px]">
+      <aside className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl bg-white text-sidebar-foreground ring-1 ring-black/[0.06] dark:bg-sidebar dark:ring-white/10 md:w-[350px] lg:w-[372px]">
         {/* Header: Hamburger button | Search bar */}
         <div className="flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-3">
           <DropdownMenu>
