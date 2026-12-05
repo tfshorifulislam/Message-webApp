@@ -18,6 +18,7 @@ import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 import { notificationSounds } from "@/lib/audio/notificationSounds";
 import {
   countMessageChars,
+  getCallDisabledReasonForChat,
   getOutgoingRequestQuota,
   isIncomingMessageRequest,
   isOutgoingMessageRequest,
@@ -1353,11 +1354,9 @@ const ChatLayout = () => {
       void groupCall.startGroupCall(selectedChat.id, callType);
       return;
     }
-    if (
-      selectedChat.relationshipStatus === "blocked" ||
-      selectedChat.requestStatus === "rejected"
-    ) {
-      setErrorBanner("Calls are disabled because this conversation is blocked.");
+    const callDisabledReason = getCallDisabledReasonForChat(selectedChat);
+    if (callDisabledReason) {
+      setErrorBanner(callDisabledReason);
       return;
     }
     if (!selectedChat.participant) {

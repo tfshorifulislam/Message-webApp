@@ -82,6 +82,11 @@ import type {
   PublicUser,
 } from "@/types/chat";
 import { cn } from "@/lib/utils";
+import {
+  getCallDisabledReasonForChat,
+  isPrivateChatBlocked,
+  isPrivateChatPendingRequest,
+} from "@/lib/messageRequest";
 
 type ConversationDetailsSidebarProps = {
   open: boolean;
@@ -337,11 +342,11 @@ const ConversationDetailsSidebar = ({
   callDisabled = false,
 }: ConversationDetailsSidebarProps) => {
   const isGroup = chat.type === "group";
-  const isBlocked =
-    !isGroup &&
-    (chat.relationshipStatus === "blocked" || chat.requestStatus === "rejected");
+  const isBlocked = isPrivateChatBlocked(chat);
+  const isPendingRequest = isPrivateChatPendingRequest(chat);
   const blockedByMe = Boolean(isBlocked && chat.blockedBy === currentUserId);
-  const effectiveCallDisabled = callDisabled || isBlocked;
+  const effectiveCallDisabled =
+    callDisabled || isBlocked || isPendingRequest || Boolean(getCallDisabledReasonForChat(chat));
   const currentParticipant = participants.find((p) => p.id === currentUserId);
   const isAdmin =
     (currentParticipant?.role ?? chat.currentUserRole) === "admin";

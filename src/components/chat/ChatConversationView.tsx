@@ -42,9 +42,12 @@ import ChatMessageInput from "./ChatMessageInput";
 import { ChatConversationViewProps } from "@/types/chat";
 import { formatCallDuration } from "@/lib/callDisplay";
 import {
+  getCallDisabledReasonForChat,
   getOutgoingRequestQuota,
   isIncomingMessageRequest,
   isOutgoingMessageRequest,
+  isPrivateChatBlocked,
+  isPrivateChatPendingRequest,
   MESSAGE_REQUEST_MAX_CHARS,
   MESSAGE_REQUEST_MAX_MESSAGES,
 } from "@/lib/messageRequest";
@@ -104,11 +107,10 @@ const ChatConversationView = ({
   const isGroup = chat.type === "group";
   const incomingRequest = isIncomingMessageRequest(chat, currentUserId);
   const outgoingRequest = isOutgoingMessageRequest(chat, currentUserId);
-  const isBlocked =
-    chat.type === "private" &&
-    (chat.relationshipStatus === "blocked" ||
-      chat.requestStatus === "rejected");
+  const isBlocked = isPrivateChatBlocked(chat);
+  const isPendingRequest = isPrivateChatPendingRequest(chat);
   const blockedByMe = Boolean(isBlocked && chat.blockedBy === currentUserId);
+  const callDisabledReason = getCallDisabledReasonForChat(chat);
   const requestQuota = outgoingRequest ? getOutgoingRequestQuota(chat) : null;
   const onlineCount = isGroup
     ? participants.filter((p) => p.online).length
@@ -144,7 +146,10 @@ const ChatConversationView = ({
     : null;
 
   const callActionDisabled =
-    isCallActive || Boolean(isGroup && activeGroupCall) || isBlocked;
+    isCallActive ||
+    Boolean(isGroup && activeGroupCall) ||
+    isBlocked ||
+    isPendingRequest;
   const normalizedMessageQuery = messageSearchQuery.trim().toLowerCase();
   const displayedMessages =
     showMessageSearch && normalizedMessageQuery
@@ -260,11 +265,12 @@ const ChatConversationView = ({
                 disabled={callActionDisabled}
                 aria-label={isGroup ? "Start group audio call" : "Start audio call"}
                 title={
-                  isGroup && activeGroupCall
+                  callDisabledReason ??
+                  (isGroup && activeGroupCall
                     ? "Group call already active"
                     : isGroup
                       ? "Start group audio call"
-                      : "Start audio call"
+                      : "Start audio call")
                 }
               >
                 <Phone className="size-[18px]" />

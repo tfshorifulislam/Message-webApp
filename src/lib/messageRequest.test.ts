@@ -3,9 +3,12 @@ import { describe, it } from "node:test";
 import type { Chat } from "../types/chat";
 import {
   countMessageChars,
+  getCallDisabledReasonForChat,
   getOutgoingRequestQuota,
   isIncomingMessageRequest,
   isOutgoingMessageRequest,
+  isPrivateChatBlocked,
+  isPrivateChatPendingRequest,
 } from "./messageRequest";
 
 function makePrivateChat(overrides: Partial<Chat> = {}): Chat {
@@ -79,5 +82,54 @@ describe("messageRequest helpers", () => {
 
   it("counts Unicode characters accurately", () => {
     assert.equal(countMessageChars("Hello 👋"), 7);
+  });
+
+  it("disables calling during pending or blocked 1:1 chats and allows after acceptance", () => {
+    const pendingSenderView = makePrivateChat({
+      relationshipStatus: "pending",
+      requestStatus: "pending",
+      requestInitiatorId: "user-a",
+    });
+    const pendingReceiverView = makePrivateChat({
+      relationshipStatus: "pending",
+      requestStatus: "pending",
+      requestInitiatorId: "user-b",
+    });
+    assert.equal(isPrivateChatPendingRequest(pendingSenderView), true);
+    assert.equal(isPrivateChatPendingRequest(pendingReceiverView), true);
+    assert.equal(
+      getCallDisabledReasonForChat(pendingSenderView),
+      "Accept the message request before starting a call."
+    );
+    assert.equal(
+      getCallDisabledReasonForChat(pendingReceiverView),
+      "Accept the message request before starting a call."
+    );
+
+    const accepted = makePrivateChat({
+      relationshipStatus: "accepted",
+      requestStatus: "accepted",
+    });
+    assert.equal(isPrivateChatPendingRequest(accepted), false);
+    assert.equal(isPrivateChatBlocked(accepted), false);
+    assert.equal(getCallDisabledReasonForChat(accepted), null);
+
+    const blocked = makePrivateChat({
+      relationshipStatus: "blocked",
+      requestStatus: "rejected",
+    });
+    assert.equal(isPrivateChatBlocked(blocked), true);
+    assert.equal(isPrivateChatPendingRequest(blocked), false);
+    assert.equal(
+      getCallDisabledReasonForChat(blocked),
+      "Calls are disabled because this conversation is blocked."
+    );
+
+    const groupChat = makePrivateChat({
+      type: "group",
+      relationshipStatus: "pending",
+      requestStatus: "pending",
+    });
+    assert.equal(getCallDisabledReasonForChat(groupChat), null);
   });
 });
