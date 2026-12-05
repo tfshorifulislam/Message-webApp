@@ -37,6 +37,7 @@ import {
   getProfileByLevel,
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
+import { ringtoneController } from "@/lib/webrtc/ringtone";
 
 type UseGroupWebRTCCallOptions = {
   currentUserId: string | null;
@@ -253,6 +254,7 @@ export function useGroupWebRTCCall({
   }, []);
 
   const resetCallResources = useCallback(() => {
+    ringtoneController.setSourceState("group", "none");
     clearTimers();
     void disconnectRoom();
     setLocalStream(null);
@@ -474,6 +476,8 @@ export function useGroupWebRTCCall({
     async (conversationId: string, callType: CallType) => {
       if (!currentUserId || groupCallStateRef.current !== "idle") return;
 
+      ringtoneController.unlock();
+      ringtoneController.setSourceState("group", "none");
       setCallError(null);
       setEndReason(null);
       setGroupCallState("connecting");
@@ -519,6 +523,8 @@ export function useGroupWebRTCCall({
         return;
       }
 
+      ringtoneController.unlock();
+      ringtoneController.setSourceState("group", "none");
       setCallError(null);
       setEndReason(null);
       setIncomingGroupCall(null);
@@ -556,6 +562,8 @@ export function useGroupWebRTCCall({
   );
 
   const declineIncomingGroupCall = useCallback(() => {
+    ringtoneController.unlock();
+    ringtoneController.setSourceState("group", "none");
     setIncomingGroupCall(null);
     if (groupCallStateRef.current === "ringing") {
       setGroupCallState("idle");
@@ -770,7 +778,19 @@ export function useGroupWebRTCCall({
   }, [currentUserId, incomingGroupCall?.summary.callId, scheduleEndedReset]);
 
   useEffect(() => {
+    ringtoneController.attachPassiveUnlock();
+  }, []);
+
+  useEffect(() => {
+    ringtoneController.setSourceState(
+      "group",
+      groupCallState === "ringing" ? "incoming" : "none"
+    );
+  }, [groupCallState]);
+
+  useEffect(() => {
     return () => {
+      ringtoneController.setSourceState("group", "none");
       resetCallResources();
     };
   }, [resetCallResources]);

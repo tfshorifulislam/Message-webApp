@@ -36,6 +36,7 @@ import {
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
 import { switchCameraStreamAndTracks } from "@/lib/webrtc/cameraSwitch";
+import { ringtoneController } from "@/lib/webrtc/ringtone";
 
 type UseWebRTCCallOptions = {
   currentUserId: string | null;
@@ -168,6 +169,7 @@ export function useWebRTCCall({
 
   const finishCallUi = useCallback(
     (reason: string, finalizedCall?: CallRecord) => {
+      ringtoneController.setSourceState("direct", "none");
       clearTimers();
       cleanupMediaAndPeer();
       setEndReason(reason);
@@ -367,6 +369,7 @@ export function useWebRTCCall({
     ) => {
       if (callStateRef.current !== "idle") return;
 
+      ringtoneController.unlock();
       setCallError(null);
       setEndReason(null);
       setRemotePeer(peer);
@@ -375,6 +378,7 @@ export function useWebRTCCall({
       try {
         await acquireUserMedia(callType, facingMode);
       } catch (err) {
+        ringtoneController.setSourceState("direct", "none");
         cleanupMediaAndPeer();
         setCallState("idle");
         setRemotePeer(null);
@@ -403,6 +407,8 @@ export function useWebRTCCall({
     const call = activeCallRef.current;
     if (!call || callStateRef.current !== "ringing") return;
 
+    ringtoneController.unlock();
+    ringtoneController.setSourceState("direct", "none");
     setCallError(null);
     setCallState("connecting");
 
@@ -428,12 +434,15 @@ export function useWebRTCCall({
   const rejectIncomingCall = useCallback(() => {
     const call = activeCallRef.current;
     if (!call) return;
+    ringtoneController.unlock();
+    ringtoneController.setSourceState("direct", "none");
     emitCallReject(call.id, (ack) => {
       finishCallUi("Call declined", ack.data);
     });
   }, [finishCallUi]);
 
   const endActiveCall = useCallback(() => {
+    ringtoneController.setSourceState("direct", "none");
     const call = activeCallRef.current;
     if (!call) {
       cleanupMediaAndPeer();
@@ -551,6 +560,7 @@ export function useWebRTCCall({
 
     const handleAccepted = async (payload: CallStateEventPayload) => {
       if (activeCallRef.current?.id !== payload.callId) return;
+      ringtoneController.setSourceState("direct", "none");
       setActiveCall(payload.call);
       setCallState("connecting");
 
@@ -683,9 +693,25 @@ export function useWebRTCCall({
     flushPendingIceCandidates,
   ]);
 
+  // Keep outgoing ringback / incoming ringtone synced with call state
+  useEffect(() => {
+    ringtoneController.attachPassiveUnlock();
+  }, []);
+
+  useEffect(() => {
+    const mode =
+      callState === "calling" && (localStream !== null || activeCall !== null)
+        ? "outgoing"
+        : callState === "ringing"
+          ? "incoming"
+          : "none";
+    ringtoneController.setSourceState("direct", mode);
+  }, [activeCall, callState, localStream]);
+
   // Clean up on tab close / refresh / unmount
   useEffect(() => {
     const handleBeforeUnload = () => {
+      ringtoneController.setSourceState("direct", "none");
       const call = activeCallRef.current;
       if (call) {
         if (callStateRef.current === "calling") {
@@ -702,6 +728,7 @@ export function useWebRTCCall({
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      ringtoneController.setSourceState("direct", "none");
       clearTimers();
       cleanupMediaAndPeer();
     };
