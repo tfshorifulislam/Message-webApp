@@ -9,7 +9,8 @@ import {
 
 type FakeOscRecord = {
   started: boolean;
-  stopped: boolean;
+  stoppedImmediately: boolean;
+  scheduledStopAt: number | null;
   disconnected: boolean;
   frequencies: number[];
 };
@@ -24,7 +25,11 @@ function createFakeAudioContext(options?: {
   let rejectDeferredResume: ((err: Error) => void) | null = null;
 
   const oscillators: FakeOscRecord[] = [];
-  const gains: { disconnected: boolean; cancelled: boolean }[] = [];
+  const gains: {
+    disconnected: boolean;
+    cancelled: boolean;
+    exponentialRamps: number;
+  }[] = [];
 
   const ctx: AudioContextLike = {
     get state() {
@@ -57,7 +62,8 @@ function createFakeAudioContext(options?: {
     createOscillator(): OscillatorNodeLike {
       const rec: FakeOscRecord = {
         started: false,
-        stopped: false,
+        stoppedImmediately: false,
+        scheduledStopAt: null,
         disconnected: false,
         frequencies: [],
       };
@@ -75,8 +81,12 @@ function createFakeAudioContext(options?: {
         start() {
           rec.started = true;
         },
-        stop() {
-          rec.stopped = true;
+        stop(when?: number) {
+          if (when === undefined || when <= ctx.currentTime) {
+            rec.stoppedImmediately = true;
+          } else {
+            rec.scheduledStopAt = when;
+          }
         },
         disconnect() {
           rec.disconnected = true;
@@ -84,12 +94,19 @@ function createFakeAudioContext(options?: {
       };
     },
     createGain(): GainNodeLike {
-      const gainRec = { disconnected: false, cancelled: false };
+      const gainRec = {
+        disconnected: false,
+        cancelled: false,
+        exponentialRamps: 0,
+      };
       gains.push(gainRec);
       return {
         gain: {
           setValueAtTime() {},
           linearRampToValueAtTime() {},
+          exponentialRampToValueAtTime() {
+            gainRec.exponentialRamps += 1;
+          },
           cancelScheduledValues() {
             gainRec.cancelled = true;
           },
@@ -113,7 +130,7 @@ function createFakeAudioContext(options?: {
 }
 
 describe("RingtoneController", () => {
-  it("plays outgoing ringback tone and stops all voices immediately on end", () => {
+  it("plays melodic outgoing ringback chime and stops all voices immediately on end", () => {
     const fake = createFakeAudioContext({ initialState: "running" });
     const controller = new RingtoneController({
       createAudioContext: () => fake.ctx,
@@ -121,16 +138,43 @@ describe("RingtoneController", () => {
 
     controller.setSourceState("direct", "outgoing");
     assert.equal(controller.getActiveMode(), "outgoing");
-    assert.equal(fake.oscillators.length, 2); // 440Hz + 480Hz
-    assert.ok(fake.oscillators.every((osc) => osc.started && !osc.stopped));
+    // F4 + C5 fundamental + warm 2nd harmonics for first chime
+    assert.equal(fake.oscillators.length, 4);
+    assert.ok(
+      fake.oscillators.every(
+        (osc) => osc.started && !osc.stoppedImmediately && osc.scheduledStopAt !== null
+      )
+    );
+    assert.ok(fake.gains.every((g) => g.exponentialRamps === 1));
 
     controller.setSourceState("direct", "none");
     assert.equal(controller.getActiveMode(), "none");
     assert.ok(
-      fake.oscillators.every((osc) => osc.stopped && osc.disconnected)
+      fake.oscillators.every(
+        (osc) => osc.stoppedImmediately && osc.disconnected
+      )
     );
     assert.ok(fake.gains.every((g) => g.cancelled && g.disconnected));
 
+    controller.dispose();
+  });
+
+  it("cancels pending melodic segments immediately when incoming call stops mid-phrase", async () => {
+    const fake = createFakeAudioContext({ initialState: "running" });
+    const controller = new RingtoneController({
+      createAudioContext: () => fake.ctx,
+    });
+
+    controller.setSourceState("direct", "incoming");
+    const firstSegmentOscCount = fake.oscillators.length;
+    assert.ok(firstSegmentOscCount > 0);
+
+    // Stop immediately before the 150ms second note fires
+    controller.setSourceState("direct", "none");
+    await new Promise((r) => setTimeout(r, 200));
+
+    assert.equal(fake.oscillators.length, firstSegmentOscCount);
+    assert.ok(fake.oscillators.every((osc) => osc.stoppedImmediately));
     controller.dispose();
   });
 
@@ -160,7 +204,7 @@ describe("RingtoneController", () => {
     // Clearing remaining source stops all audio immediately
     controller.setSourceState("group", "none");
     assert.equal(controller.getActiveMode(), "none");
-    assert.ok(fake.oscillators.every((osc) => osc.stopped));
+    assert.ok(fake.oscillators.every((osc) => osc.stoppedImmediately));
 
     controller.dispose();
   });

@@ -1,11 +1,19 @@
 export type RingtoneMode = "none" | "outgoing" | "incoming";
 export type RingtoneSource = "direct" | "group";
 
+type ToneNote = {
+  frequency: number;
+  /** Optional relative weight for this voice (defaults to 1). */
+  weight?: number;
+};
+
 type ToneSegment = {
   offsetMs: number;
   durationMs: number;
-  frequencies: readonly number[];
+  notes: readonly ToneNote[];
   gain: number;
+  /** Adds a subtle 2nd harmonic overtone for a warm electric-chime timbre. */
+  warmHarmonic?: boolean;
 };
 
 type TonePattern = {
@@ -13,46 +21,102 @@ type TonePattern = {
   segments: readonly ToneSegment[];
 };
 
+/**
+ * Cohesive Callink audio palette in F major 9 (warm, modern electronic chimes).
+ * Outgoing ringback uses a calm two-step interval; incoming uses a soft,
+ * uplifting melodic phrase with a gentle echo cadence.
+ */
 const TONE_PATTERNS: Record<Exclude<RingtoneMode, "none">, TonePattern> = {
-  // Classic soft dual-tone ringback (440 Hz + 480 Hz, ~1s on / 2.2s off)
   outgoing: {
-    cycleMs: 3200,
+    cycleMs: 3000,
     segments: [
       {
         offsetMs: 0,
-        durationMs: 950,
-        frequencies: [440, 480],
-        gain: 0.055,
+        durationMs: 420,
+        notes: [
+          { frequency: 349.23, weight: 1 }, // F4
+          { frequency: 523.25, weight: 0.72 }, // C5
+        ],
+        gain: 0.045,
+        warmHarmonic: true,
+      },
+      {
+        offsetMs: 240,
+        durationMs: 680,
+        notes: [
+          { frequency: 440.0, weight: 0.9 }, // A4
+          { frequency: 659.25, weight: 0.7 }, // E5
+        ],
+        gain: 0.048,
+        warmHarmonic: true,
       },
     ],
   },
-  // Pleasant two-pair harmonic incoming ringtone (C5+E5 -> E5+G5, repeated twice)
   incoming: {
-    cycleMs: 2600,
+    cycleMs: 3200,
     segments: [
+      // Phrase A: gentle rising Fmaj9 chime
       {
         offsetMs: 0,
-        durationMs: 210,
-        frequencies: [523.25, 659.25],
-        gain: 0.075,
+        durationMs: 320,
+        notes: [
+          { frequency: 349.23, weight: 0.9 }, // F4
+          { frequency: 523.25, weight: 0.65 }, // C5
+        ],
+        gain: 0.065,
+        warmHarmonic: true,
       },
       {
-        offsetMs: 250,
-        durationMs: 260,
-        frequencies: [659.25, 783.99],
-        gain: 0.075,
+        offsetMs: 150,
+        durationMs: 320,
+        notes: [{ frequency: 440.0, weight: 1 }], // A4
+        gain: 0.065,
+        warmHarmonic: true,
       },
       {
-        offsetMs: 720,
-        durationMs: 210,
-        frequencies: [523.25, 659.25],
-        gain: 0.075,
+        offsetMs: 300,
+        durationMs: 380,
+        notes: [{ frequency: 523.25, weight: 1 }], // C5
+        gain: 0.07,
+        warmHarmonic: true,
       },
       {
-        offsetMs: 970,
-        durationMs: 300,
-        frequencies: [659.25, 783.99],
-        gain: 0.075,
+        offsetMs: 460,
+        durationMs: 620,
+        notes: [
+          { frequency: 783.99, weight: 0.9 }, // G5
+          { frequency: 659.25, weight: 0.6 }, // E5
+        ],
+        gain: 0.065,
+        warmHarmonic: true,
+      },
+      // Phrase B: soft resolving echo
+      {
+        offsetMs: 1220,
+        durationMs: 320,
+        notes: [
+          { frequency: 659.25, weight: 0.9 }, // E5
+          { frequency: 440.0, weight: 0.55 }, // A4
+        ],
+        gain: 0.055,
+        warmHarmonic: true,
+      },
+      {
+        offsetMs: 1380,
+        durationMs: 340,
+        notes: [{ frequency: 523.25, weight: 1 }], // C5
+        gain: 0.055,
+        warmHarmonic: true,
+      },
+      {
+        offsetMs: 1540,
+        durationMs: 680,
+        notes: [
+          { frequency: 698.46, weight: 0.9 }, // F5
+          { frequency: 523.25, weight: 0.6 }, // C5
+        ],
+        gain: 0.06,
+        warmHarmonic: true,
       },
     ],
   },
@@ -61,6 +125,7 @@ const TONE_PATTERNS: Record<Exclude<RingtoneMode, "none">, TonePattern> = {
 export interface AudioGainParamLike {
   setValueAtTime(value: number, startTime: number): void;
   linearRampToValueAtTime(value: number, endTime: number): void;
+  exponentialRampToValueAtTime?(value: number, endTime: number): void;
   cancelScheduledValues(cancelTime: number): void;
 }
 
@@ -368,74 +433,96 @@ export class RingtoneController {
     if (token !== this.playbackToken || ctx.state !== "running") return;
 
     const durationSec = segment.durationMs / 1000;
-    const attackSec = Math.min(0.02, durationSec * 0.2);
-    const releaseSec = Math.min(0.045, durationSec * 0.3);
     const now = ctx.currentTime;
-    const stopAt = now + durationSec;
 
-    for (const freq of segment.frequencies) {
-      try {
-        const osc = ctx.createOscillator();
-        const gainNode = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now);
+    for (const note of segment.notes) {
+      const peakGain = Math.max(0.0005, segment.gain * (note.weight ?? 1));
+      this.spawnChimeVoice(ctx, note.frequency, peakGain, now, durationSec);
 
-        gainNode.gain.setValueAtTime(0.0001, now);
-        gainNode.gain.linearRampToValueAtTime(segment.gain, now + attackSec);
-        gainNode.gain.setValueAtTime(
-          segment.gain,
-          Math.max(now + attackSec, stopAt - releaseSec)
+      // Soft 2nd harmonic decays faster for a warm electric-chime timbre
+      if (segment.warmHarmonic) {
+        this.spawnChimeVoice(
+          ctx,
+          note.frequency * 2,
+          Math.max(0.0005, peakGain * 0.2),
+          now,
+          durationSec * 0.65
         );
+      }
+    }
+  }
+
+  private spawnChimeVoice(
+    ctx: AudioContextLike,
+    frequency: number,
+    peakGain: number,
+    startTime: number,
+    durationSec: number
+  ): void {
+    const attackSec = Math.min(0.018, durationSec * 0.15);
+    const stopAt = startTime + durationSec;
+
+    try {
+      const osc = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(frequency, startTime);
+
+      gainNode.gain.setValueAtTime(0.0001, startTime);
+      gainNode.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
+      if (typeof gainNode.gain.exponentialRampToValueAtTime === "function") {
+        gainNode.gain.exponentialRampToValueAtTime(0.0001, stopAt);
+      } else {
         gainNode.gain.linearRampToValueAtTime(0.0001, stopAt);
+      }
 
-        osc.connect(gainNode);
-        gainNode.connect(ctx.destination);
+      osc.connect(gainNode);
+      gainNode.connect(ctx.destination);
 
-        let stopped = false;
-        const voice: ActiveVoice = {
-          stop: () => {
-            if (stopped) return;
-            stopped = true;
-            this.activeVoices.delete(voice);
-            try {
-              const t = ctx.currentTime;
-              gainNode.gain.cancelScheduledValues(t);
-              gainNode.gain.setValueAtTime(0, t);
-            } catch {
-              // Ignore gain cleanup errors
-            }
-            try {
-              osc.stop();
-            } catch {
-              // Ignore if already stopped
-            }
-            try {
-              osc.disconnect();
-              gainNode.disconnect();
-            } catch {
-              // Ignore disconnect errors
-            }
-          },
-        };
-
-        this.activeVoices.add(voice);
-        osc.onended = () => {
+      let stopped = false;
+      const voice: ActiveVoice = {
+        stop: () => {
           if (stopped) return;
           stopped = true;
           this.activeVoices.delete(voice);
+          try {
+            const t = ctx.currentTime;
+            gainNode.gain.cancelScheduledValues(t);
+            gainNode.gain.setValueAtTime(0, t);
+          } catch {
+            // Ignore gain cleanup errors
+          }
+          try {
+            osc.stop();
+          } catch {
+            // Ignore if already stopped
+          }
           try {
             osc.disconnect();
             gainNode.disconnect();
           } catch {
             // Ignore disconnect errors
           }
-        };
+        },
+      };
 
-        osc.start(now);
-        osc.stop(stopAt + 0.01);
-      } catch (err) {
-        this.onError?.(err);
-      }
+      this.activeVoices.add(voice);
+      osc.onended = () => {
+        if (stopped) return;
+        stopped = true;
+        this.activeVoices.delete(voice);
+        try {
+          osc.disconnect();
+          gainNode.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
+
+      osc.start(startTime);
+      osc.stop(stopAt + 0.02);
+    } catch (err) {
+      this.onError?.(err);
     }
   }
 
