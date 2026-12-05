@@ -23,6 +23,7 @@ export const SOCKET_EVENTS = {
   CONVERSATION_JOIN: "conversation:join",
   CONVERSATION_LEAVE: "conversation:leave",
   CONVERSATION_READ: "conversation:read",
+  CONVERSATION_DELETED: "conversation:deleted",
   GROUP_JOIN: "group:join",
   GROUP_LEAVE: "group:leave",
   GROUP_UPDATED: "group:updated",
@@ -94,6 +95,11 @@ export type ConversationReadPayload = {
   userId: string;
   messageIds: string[];
   status: MessageStatus;
+};
+
+export type ConversationDeletedPayload = {
+  conversationId: string;
+  deletedBy: string;
 };
 
 export type TypingPayload = {

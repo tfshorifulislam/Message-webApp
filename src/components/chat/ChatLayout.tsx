@@ -52,6 +52,7 @@ import {
   joinConversationRoom,
   leaveConversationRoom,
   SOCKET_EVENTS,
+  type ConversationDeletedPayload,
   type ConversationReadPayload,
   type GroupMemberAddedPayload,
   type GroupMemberRemovedPayload,
@@ -124,6 +125,45 @@ const ChatLayout = () => {
 
   const selectedChatIdRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
+
+  const removeConversationFromState = useCallback((conversationId: string) => {
+    leaveConversationRoom(conversationId);
+
+    setChats((prev) => prev.filter((chat) => chat.id !== conversationId));
+    setMessages((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setMessagePagination((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setParticipantsByConversation((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setCallsByConversation((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setTypingByConversation((prev) => {
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setLoadingOlderFor((curr) => (curr === conversationId ? null : curr));
+    setLoadingMessagesFor((curr) => (curr === conversationId ? null : curr));
+
+    setSelectedChat((prev) => (prev && prev.id === conversationId ? null : prev));
+    setConversationDetailsOpen(false);
+    setReplyingTo((prev) =>
+      prev && prev.conversationId === conversationId ? null : prev
+    );
+  }, []);
 
   const handleCallRecordFinalized = useCallback((call: CallRecord) => {
     setCallsByConversation((prev) => {
@@ -564,6 +604,10 @@ const ChatLayout = () => {
       }
     };
 
+    const handleConversationDeleted = (payload: ConversationDeletedPayload) => {
+      removeConversationFromState(payload.conversationId);
+    };
+
     socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -571,6 +615,7 @@ const ChatLayout = () => {
     socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
     socket.on(SOCKET_EVENTS.MESSAGE_STATUS, handleMessageStatus);
     socket.on(SOCKET_EVENTS.CONVERSATION_READ, handleConversationRead);
+    socket.on(SOCKET_EVENTS.CONVERSATION_DELETED, handleConversationDeleted);
     socket.on(SOCKET_EVENTS.TYPING_START, handleTypingStart);
     socket.on(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
     socket.on(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
@@ -592,6 +637,7 @@ const ChatLayout = () => {
       socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
       socket.off(SOCKET_EVENTS.MESSAGE_STATUS, handleMessageStatus);
       socket.off(SOCKET_EVENTS.CONVERSATION_READ, handleConversationRead);
+      socket.off(SOCKET_EVENTS.CONVERSATION_DELETED, handleConversationDeleted);
       socket.off(SOCKET_EVENTS.TYPING_START, handleTypingStart);
       socket.off(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
       socket.off(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
@@ -605,7 +651,7 @@ const ChatLayout = () => {
       );
       disconnectSocket();
     };
-  }, [currentUser]);
+  }, [currentUser, removeConversationFromState]);
 
   // Filter conversations
   const filteredChats = chats.filter((chat) => {
@@ -893,43 +939,7 @@ const ChatLayout = () => {
 
   const handleDeleteConversation = async (conversationId: string) => {
     await deleteConversation(conversationId);
-
-    leaveConversationRoom(conversationId);
-
-    setChats((prev) => prev.filter((chat) => chat.id !== conversationId));
-    setMessages((prev) => {
-      const next = { ...prev };
-      delete next[conversationId];
-      return next;
-    });
-    setMessagePagination((prev) => {
-      const next = { ...prev };
-      delete next[conversationId];
-      return next;
-    });
-    setParticipantsByConversation((prev) => {
-      const next = { ...prev };
-      delete next[conversationId];
-      return next;
-    });
-    setCallsByConversation((prev) => {
-      const next = { ...prev };
-      delete next[conversationId];
-      return next;
-    });
-    setTypingByConversation((prev) => {
-      const next = { ...prev };
-      delete next[conversationId];
-      return next;
-    });
-    setLoadingOlderFor((curr) => (curr === conversationId ? null : curr));
-    setLoadingMessagesFor((curr) => (curr === conversationId ? null : curr));
-
-    setSelectedChat((prev) => (prev && prev.id === conversationId ? null : prev));
-    setConversationDetailsOpen(false);
-    setReplyingTo((prev) =>
-      prev && prev.conversationId === conversationId ? null : prev
-    );
+    removeConversationFromState(conversationId);
   };
 
   const handleDeleteGroup = async (conversationId: string) => {
