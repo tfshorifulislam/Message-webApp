@@ -99,8 +99,11 @@ function ConversationRow({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const isGroup = chat.type === "group";
+  const isBlocked =
+    !isGroup &&
+    (chat.relationshipStatus === "blocked" || chat.requestStatus === "rejected");
   const avatarUrl = chat.avatar ?? chat.participant?.avatarUrl ?? null;
-  const isOnline = !isGroup && chat.online;
+  const isOnline = !isGroup && !isBlocked && chat.online;
   const hasUnread = chat.unreadCount > 0;
   const canDelete = isGroup && chat.currentUserRole === "admin";
   const isOutgoingRequest = Boolean(
@@ -163,9 +166,14 @@ function ConversationRow({
               <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
                 {chat.name}
               </span>
-              {isOutgoingRequest && (
+              {isOutgoingRequest && !isBlocked && (
                 <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                   Request
+                </span>
+              )}
+              {isBlocked && (
+                <span className="shrink-0 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                  Blocked
                 </span>
               )}
               {chat.pinned && (

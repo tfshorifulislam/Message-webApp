@@ -10,6 +10,7 @@ import {
 import {
   ArrowLeft,
   AtSign,
+  Ban,
   CalendarDays,
   Check,
   Crown,
@@ -94,6 +95,8 @@ type ConversationDetailsSidebarProps = {
   onGroupUpdated: (updated: Chat) => void;
   onParticipantsUpdated: (participants: ConversationParticipant[]) => void;
   onGroupRemoved: (conversationId: string) => void;
+  onBlockUser?: (userId: string) => Promise<void>;
+  onUnblockUser?: (userId: string) => Promise<void>;
   onStartCall?: (callType: CallType) => void;
   callDisabled?: boolean;
 };
@@ -104,6 +107,8 @@ type ConfirmAction =
   | { type: "remove"; user: ConversationParticipant }
   | { type: "leave" }
   | { type: "delete" }
+  | { type: "block" }
+  | { type: "unblock" }
   | null;
 
 function getInitials(name: string): string {
@@ -143,7 +148,7 @@ function formatDate(iso: string | null): string {
   });
 }
 
-function formatLastSeen(iso?: string): string {
+function formatLastSeen(iso?: string | null): string {
   if (!iso) return "Last seen recently";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Last seen recently";
@@ -326,10 +331,17 @@ const ConversationDetailsSidebar = ({
   onGroupUpdated,
   onParticipantsUpdated,
   onGroupRemoved,
+  onBlockUser,
+  onUnblockUser,
   onStartCall,
   callDisabled = false,
 }: ConversationDetailsSidebarProps) => {
   const isGroup = chat.type === "group";
+  const isBlocked =
+    !isGroup &&
+    (chat.relationshipStatus === "blocked" || chat.requestStatus === "rejected");
+  const blockedByMe = Boolean(isBlocked && chat.blockedBy === currentUserId);
+  const effectiveCallDisabled = callDisabled || isBlocked;
   const currentParticipant = participants.find((p) => p.id === currentUserId);
   const isAdmin =
     (currentParticipant?.role ?? chat.currentUserRole) === "admin";
@@ -337,14 +349,18 @@ const ConversationDetailsSidebar = ({
   const memberCount = participants.length || chat.memberCount;
   const onlineCount = participants.filter((p) => p.online).length;
   const avatarUrl = chat.avatar ?? chat.participant?.avatarUrl ?? null;
-  const isOnline = !isGroup && chat.online;
+  const isOnline = !isGroup && !isBlocked && chat.online;
   const statusText = isGroup
     ? `${memberCount} member${memberCount === 1 ? "" : "s"}${
         onlineCount > 0 ? `, ${onlineCount} online` : ""
       }`
-    : isOnline
-      ? "Online"
-      : formatLastSeen(chat.participant?.lastSeen);
+    : isBlocked
+      ? blockedByMe
+        ? "Blocked by you"
+        : "Blocked"
+      : isOnline
+        ? "Online"
+        : formatLastSeen(chat.participant?.lastSeen);
 
   const [bio, setBio] = useState("");
   const [isEditing, setIsEditing] = useState(false);
@@ -572,6 +588,16 @@ const ConversationDetailsSidebar = ({
         setConfirmAction(null);
         onGroupRemoved(chat.id);
         onOpenChange(false);
+      } else if (confirmAction.type === "block" && chat.participant && onBlockUser) {
+        await onBlockUser(chat.participant.id);
+        setConfirmAction(null);
+      } else if (
+        confirmAction.type === "unblock" &&
+        chat.participant &&
+        onUnblockUser
+      ) {
+        await onUnblockUser(chat.participant.id);
+        setConfirmAction(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed");
@@ -585,14 +611,22 @@ const ConversationDetailsSidebar = ({
       ? `Remove ${confirmAction.user.name}?`
       : confirmAction?.type === "leave"
         ? "Leave group?"
-        : "Delete group?";
+        : confirmAction?.type === "block"
+          ? `Block ${chat.name}?`
+          : confirmAction?.type === "unblock"
+            ? `Unblock ${chat.name}?`
+            : "Delete group?";
 
   const confirmDescription =
     confirmAction?.type === "remove"
       ? "They will no longer be able to send or receive messages in this group."
       : confirmAction?.type === "leave"
         ? "You will stop receiving messages from this group."
-        : "This will permanently delete the group for everyone. This cannot be undone.";
+        : confirmAction?.type === "block"
+          ? "They will not be able to message you, call you, or see your online status or last seen."
+          : confirmAction?.type === "unblock"
+            ? "You and this user will be able to message and call each other again."
+            : "This will permanently delete the group for everyone. This cannot be undone.";
 
   const closeAddMembers = () => {
     setShowAddMembers(false);
@@ -691,7 +725,7 @@ const ConversationDetailsSidebar = ({
                 <ProfileAction
                   icon={Phone}
                   label="Audio"
-                  disabled={callDisabled}
+                  disabled={effectiveCallDisabled}
                   onClick={() => onStartCall("audio")}
                 />
               )}
@@ -700,7 +734,7 @@ const ConversationDetailsSidebar = ({
                 <ProfileAction
                   icon={Video}
                   label="Video"
-                  disabled={callDisabled}
+                  disabled={effectiveCallDisabled}
                   onClick={() => onStartCall("video")}
                 />
               )}
@@ -1262,6 +1296,25 @@ const ConversationDetailsSidebar = ({
                   disabled={busy}
                 />
 
+                {!isGroup && chat.participant && blockedByMe && onUnblockUser && (
+                  <RowButton
+                    icon={ShieldOff}
+                    label={`Unblock ${chat.name}`}
+                    onClick={() => setConfirmAction({ type: "unblock" })}
+                    disabled={busy}
+                  />
+                )}
+
+                {!isGroup && chat.participant && !isBlocked && onBlockUser && (
+                  <RowButton
+                    icon={Ban}
+                    label={`Block ${chat.name}`}
+                    onClick={() => setConfirmAction({ type: "block" })}
+                    disabled={busy}
+                    destructive
+                  />
+                )}
+
                 {isGroup && (
                   <RowButton
                     icon={LogOut}
@@ -1316,7 +1369,9 @@ const ConversationDetailsSidebar = ({
             </Button>
             <Button
               type="button"
-              variant="destructive"
+              variant={
+                confirmAction?.type === "unblock" ? "default" : "destructive"
+              }
               onClick={() => void handleConfirm()}
               disabled={busy}
             >

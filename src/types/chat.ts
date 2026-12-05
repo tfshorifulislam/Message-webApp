@@ -7,7 +7,9 @@ export type PublicUser = {
   avatarUrl: string | null;
   bio: string;
   online: boolean;
-  lastSeen: string;
+  lastSeen: string | null;
+  isBlocked?: boolean;
+  blockedByMe?: boolean;
 };
 
 export type AuthUser = PublicUser & {
@@ -24,7 +26,7 @@ export type ConversationParticipant = {
   avatarUrl: string | null;
   role: ConversationRole;
   online: boolean;
-  lastSeen: string;
+  lastSeen: string | null;
   joinedAt: string;
   lastReadAt: string | null;
 };
@@ -35,7 +37,7 @@ export type ChatParticipant = {
   username: string;
   avatarUrl: string | null;
   online: boolean;
-  lastSeen: string;
+  lastSeen: string | null;
 };
 
 export type MessageRequestStatus = "pending" | "accepted" | "rejected";
@@ -52,6 +54,7 @@ export type Chat = {
   memberCount: number;
   currentUserRole: ConversationRole | null;
   relationshipStatus?: RelationshipStatus;
+  blockedBy?: string | null;
   requestStatus?: MessageRequestStatus;
   requestInitiatorId?: string | null;
   requestMessageCount?: number;
@@ -238,6 +241,8 @@ export type ChatConversationViewProps = {
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onAcceptRequest?: (conversationId: string) => Promise<void>;
   onRejectRequest?: (conversationId: string) => Promise<void>;
+  onBlockUser?: (userId: string) => Promise<void>;
+  onUnblockUser?: (userId: string) => Promise<void>;
   onTypingChange?: (isTyping: boolean) => void;
   onOpenConversationDetails?: () => void;
   onStartCall?: (callType: CallType) => void;

@@ -33,6 +33,7 @@ const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
 import {
   acceptMessageRequest,
   ApiError,
+  blockUser,
   createConversation,
   deleteConversation,
   deleteGroup,
@@ -49,6 +50,7 @@ import {
   pinConversation,
   rejectMessageRequest,
   sendMessage,
+  unblockUser,
   updateMyProfile,
 } from "@/lib/api";
 import {
@@ -71,6 +73,7 @@ import {
   type GroupUpdatedPayload,
   type MessageDeletedPayload,
   type MessageStatusPayload,
+  type RelationshipUpdatedPayload,
   type TypingPayload,
   type UserOfflinePayload,
   type UserOnlinePayload,
@@ -478,7 +481,9 @@ const ChatLayout = () => {
     const handleUserOnline = (payload: UserOnlinePayload) => {
       setChats((prev) =>
         prev.map((chat) =>
-          chat.participant?.id === payload.userId
+          chat.participant?.id === payload.userId &&
+          chat.relationshipStatus !== "blocked" &&
+          chat.requestStatus !== "rejected"
             ? {
                 ...chat,
                 online: true,
@@ -488,7 +493,10 @@ const ChatLayout = () => {
         )
       );
       setSelectedChat((prev) =>
-        prev && prev.participant?.id === payload.userId
+        prev &&
+        prev.participant?.id === payload.userId &&
+        prev.relationshipStatus !== "blocked" &&
+        prev.requestStatus !== "rejected"
           ? {
               ...prev,
               online: true,
@@ -510,7 +518,9 @@ const ChatLayout = () => {
     const handleUserOffline = (payload: UserOfflinePayload) => {
       setChats((prev) =>
         prev.map((chat) =>
-          chat.participant?.id === payload.userId
+          chat.participant?.id === payload.userId &&
+          chat.relationshipStatus !== "blocked" &&
+          chat.requestStatus !== "rejected"
             ? {
                 ...chat,
                 online: false,
@@ -524,7 +534,10 @@ const ChatLayout = () => {
         )
       );
       setSelectedChat((prev) =>
-        prev && prev.participant?.id === payload.userId
+        prev &&
+        prev.participant?.id === payload.userId &&
+        prev.relationshipStatus !== "blocked" &&
+        prev.requestStatus !== "rejected"
           ? {
               ...prev,
               online: false,
@@ -676,6 +689,12 @@ const ChatLayout = () => {
                   (payload.requestStatus === "rejected"
                     ? "blocked"
                     : payload.requestStatus),
+                blockedBy:
+                  payload.blockedBy !== undefined
+                    ? payload.blockedBy
+                    : payload.requestStatus === "rejected"
+                      ? payload.updatedBy
+                      : null,
               }
             : chat
         )
@@ -690,9 +709,95 @@ const ChatLayout = () => {
                 (payload.requestStatus === "rejected"
                   ? "blocked"
                   : payload.requestStatus),
+              blockedBy:
+                payload.blockedBy !== undefined
+                  ? payload.blockedBy
+                  : payload.requestStatus === "rejected"
+                    ? payload.updatedBy
+                    : null,
             }
           : prev
       );
+    };
+
+    const handleRelationshipUpdated = (payload: RelationshipUpdatedPayload) => {
+      const myId = currentUserIdRef.current;
+      const otherUserId =
+        payload.userOneId === myId
+          ? payload.userTwoId
+          : payload.userTwoId === myId
+            ? payload.userOneId
+            : null;
+      const isBlocked = payload.relationshipStatus === "blocked";
+
+      const matchesChat = (chat: Chat) =>
+        payload.conversationIds.includes(chat.id) ||
+        (chat.type === "private" &&
+          Boolean(otherUserId && chat.participant?.id === otherUserId));
+
+      const patchChat = (chat: Chat): Chat => {
+        if (!matchesChat(chat)) return chat;
+        return {
+          ...chat,
+          relationshipStatus: payload.relationshipStatus,
+          requestStatus: payload.requestStatus,
+          blockedBy: payload.blockedBy,
+          online: isBlocked ? false : chat.online,
+          participant: chat.participant
+            ? {
+                ...chat.participant,
+                online: isBlocked ? false : chat.participant.online,
+                lastSeen: isBlocked ? null : chat.participant.lastSeen,
+              }
+            : null,
+        };
+      };
+
+      setChats((prev) => prev.map(patchChat));
+      setSelectedChat((prev) => (prev ? patchChat(prev) : prev));
+
+      if (isBlocked) {
+        setTypingByConversation((prev) => {
+          const next = { ...prev };
+          for (const convId of payload.conversationIds) {
+            delete next[convId];
+          }
+          return next;
+        });
+      }
+
+      if (otherUserId) {
+        setParticipantsByConversation((prev) => {
+          const next: Record<string, ConversationParticipant[]> = {};
+          for (const [convId, list] of Object.entries(prev)) {
+            next[convId] = list.map((p) =>
+              p.id === otherUserId
+                ? {
+                    ...p,
+                    online: isBlocked ? false : p.online,
+                    lastSeen: isBlocked ? null : p.lastSeen,
+                  }
+                : p
+            );
+          }
+          return next;
+        });
+      }
+
+      if (!isBlocked) {
+        for (const convId of payload.conversationIds) {
+          void getConversation(convId)
+            .then((refreshed) => {
+              setChats((prev) =>
+                prev.map((c) => (c.id === refreshed.id ? refreshed : c))
+              );
+              setSelectedChat((prev) =>
+                prev && prev.id === refreshed.id ? refreshed : prev
+              );
+            })
+            .catch(() => {});
+        }
+      }
     };
 
     socket.on("connect", handleConnect);
@@ -707,6 +812,7 @@ const ChatLayout = () => {
       SOCKET_EVENTS.CONVERSATION_REQUEST_UPDATED,
       handleConversationRequestUpdated
     );
+    socket.on(SOCKET_EVENTS.RELATIONSHIP_UPDATED, handleRelationshipUpdated);
     socket.on(SOCKET_EVENTS.TYPING_START, handleTypingStart);
     socket.on(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
     socket.on(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
@@ -733,6 +839,7 @@ const ChatLayout = () => {
         SOCKET_EVENTS.CONVERSATION_REQUEST_UPDATED,
         handleConversationRequestUpdated
       );
+      socket.off(SOCKET_EVENTS.RELATIONSHIP_UPDATED, handleRelationshipUpdated);
       socket.off(SOCKET_EVENTS.TYPING_START, handleTypingStart);
       socket.off(SOCKET_EVENTS.TYPING_STOP, handleTypingStop);
       socket.off(SOCKET_EVENTS.USER_ONLINE, handleUserOnline);
@@ -1124,6 +1231,71 @@ const ChatLayout = () => {
     }
   };
 
+  const handleBlockUser = async (targetUserId: string) => {
+    try {
+      const result = await blockUser(targetUserId);
+      const patchChat = (chat: Chat): Chat =>
+        result.conversationIds.includes(chat.id) ||
+        (chat.type === "private" && chat.participant?.id === targetUserId)
+          ? {
+              ...chat,
+              relationshipStatus: result.relationshipStatus,
+              requestStatus: result.requestStatus,
+              blockedBy: result.blockedBy,
+              online: false,
+              participant: chat.participant
+                ? { ...chat.participant, online: false, lastSeen: null }
+                : null,
+            }
+          : chat;
+
+      setChats((prev) => prev.map(patchChat));
+      setSelectedChat((prev) => (prev ? patchChat(prev) : prev));
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to block user"
+      );
+      throw err;
+    }
+  };
+
+  const handleUnblockUser = async (targetUserId: string) => {
+    try {
+      const result = await unblockUser(targetUserId);
+      const patchChat = (chat: Chat): Chat =>
+        result.conversationIds.includes(chat.id) ||
+        (chat.type === "private" && chat.participant?.id === targetUserId)
+          ? {
+              ...chat,
+              relationshipStatus: result.relationshipStatus,
+              requestStatus: result.requestStatus,
+              blockedBy: null,
+            }
+          : chat;
+
+      setChats((prev) => prev.map(patchChat));
+      setSelectedChat((prev) => (prev ? patchChat(prev) : prev));
+
+      for (const convId of result.conversationIds) {
+        void getConversation(convId)
+          .then((refreshed) => {
+            setChats((prev) =>
+              prev.map((c) => (c.id === refreshed.id ? refreshed : c))
+            );
+            setSelectedChat((prev) =>
+              prev && prev.id === refreshed.id ? refreshed : prev
+            );
+          })
+          .catch(() => {});
+      }
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to unblock user"
+      );
+      throw err;
+    }
+  };
+
   const handleMarkRead = async (conversationId: string) => {
     await markConversationRead(conversationId);
     setChats((prev) =>
@@ -1179,6 +1351,13 @@ const ChatLayout = () => {
     if (!selectedChat) return;
     if (selectedChat.type === "group") {
       void groupCall.startGroupCall(selectedChat.id, callType);
+      return;
+    }
+    if (
+      selectedChat.relationshipStatus === "blocked" ||
+      selectedChat.requestStatus === "rejected"
+    ) {
+      setErrorBanner("Calls are disabled because this conversation is blocked.");
       return;
     }
     if (!selectedChat.participant) {
@@ -1296,6 +1475,8 @@ const ChatLayout = () => {
               onTogglePin={handleTogglePin}
               onAcceptRequest={handleAcceptRequest}
               onRejectRequest={handleRejectRequest}
+              onBlockUser={handleBlockUser}
+              onUnblockUser={handleUnblockUser}
               onTypingChange={handleTypingChange}
               onOpenConversationDetails={() => setConversationDetailsOpen(true)}
               onStartCall={handleStartCall}
@@ -1390,6 +1571,8 @@ const ChatLayout = () => {
             );
             setConversationDetailsOpen(false);
           }}
+          onBlockUser={handleBlockUser}
+          onUnblockUser={handleUnblockUser}
           onStartCall={handleStartCall}
           callDisabled={
             webRtcCall.callState !== "idle" ||

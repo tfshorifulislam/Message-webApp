@@ -64,3 +64,42 @@ export async function getUserByUsername(username: string): Promise<PublicUser> {
   );
   return response.data;
 }
+
+export type BlockRelationshipResult = {
+  userId: string;
+  targetUserId: string;
+  relationshipStatus: "pending" | "accepted" | "blocked";
+  requestStatus: "pending" | "accepted" | "rejected";
+  blockedBy: string | null;
+  conversationIds: string[];
+};
+
+export async function getBlockedUsers(): Promise<PublicUser[]> {
+  const response = await apiRequest<DataResponse<PublicUser[]>>(
+    "/users/blocked",
+    {
+      method: "GET",
+    }
+  );
+  return response.data;
+}
+
+export async function blockUser(userId: string): Promise<BlockRelationshipResult> {
+  const response = await apiRequest<DataResponse<BlockRelationshipResult>>(
+    `/users/${encodeURIComponent(userId)}/block`,
+    {
+      method: "POST",
+    }
+  );
+  return response.data;
+}
+
+export async function unblockUser(userId: string): Promise<BlockRelationshipResult> {
+  const response = await apiRequest<DataResponse<BlockRelationshipResult>>(
+    `/users/${encodeURIComponent(userId)}/block`,
+    {
+      method: "DELETE",
+    }
+  );
+  return response.data;
+}

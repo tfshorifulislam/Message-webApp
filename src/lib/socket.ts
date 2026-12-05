@@ -27,6 +27,7 @@ export const SOCKET_EVENTS = {
   CONVERSATION_READ: "conversation:read",
   CONVERSATION_DELETED: "conversation:deleted",
   CONVERSATION_REQUEST_UPDATED: "conversation:request_updated",
+  RELATIONSHIP_UPDATED: "relationship:updated",
   GROUP_JOIN: "group:join",
   GROUP_LEAVE: "group:leave",
   GROUP_UPDATED: "group:updated",
@@ -109,7 +110,17 @@ export type ConversationRequestUpdatedPayload = {
   conversationId: string;
   requestStatus: MessageRequestStatus;
   relationshipStatus?: RelationshipStatus;
+  blockedBy?: string | null;
   updatedBy: string;
+};
+
+export type RelationshipUpdatedPayload = {
+  userOneId: string;
+  userTwoId: string;
+  relationshipStatus: RelationshipStatus;
+  requestStatus: MessageRequestStatus;
+  blockedBy: string | null;
+  conversationIds: string[];
 };
 
 export type TypingPayload = {

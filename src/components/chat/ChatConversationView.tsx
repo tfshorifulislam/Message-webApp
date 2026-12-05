@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   ArrowLeft,
+  Ban,
   History,
   Info,
   MoreVertical,
@@ -13,6 +14,7 @@ import {
   Pin,
   PinOff,
   Search,
+  ShieldOff,
   Users,
   Video,
   X,
@@ -20,6 +22,14 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +50,7 @@ import {
 } from "@/lib/messageRequest";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
-function formatLastSeen(isoString?: string): string {
+function formatLastSeen(isoString?: string | null): string {
   if (!isoString) return "";
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return "";
@@ -67,6 +77,8 @@ const ChatConversationView = ({
   onTogglePin,
   onAcceptRequest,
   onRejectRequest,
+  onBlockUser,
+  onUnblockUser,
   onTypingChange,
   onOpenConversationDetails,
   onStartCall,
@@ -85,13 +97,18 @@ const ChatConversationView = ({
   const [requestBusy, setRequestBusy] = useState<"accept" | "reject" | null>(
     null
   );
+  const [blockActionConfirm, setBlockActionConfirm] = useState<
+    "block" | "unblock" | null
+  >(null);
+  const [blockBusy, setBlockBusy] = useState(false);
   const isGroup = chat.type === "group";
   const incomingRequest = isIncomingMessageRequest(chat, currentUserId);
   const outgoingRequest = isOutgoingMessageRequest(chat, currentUserId);
-  const requestRejected =
+  const isBlocked =
     chat.type === "private" &&
     (chat.relationshipStatus === "blocked" ||
       chat.requestStatus === "rejected");
+  const blockedByMe = Boolean(isBlocked && chat.blockedBy === currentUserId);
   const requestQuota = outgoingRequest ? getOutgoingRequestQuota(chat) : null;
   const onlineCount = isGroup
     ? participants.filter((p) => p.online).length
@@ -100,7 +117,9 @@ const ChatConversationView = ({
   const avatarUrl = chat.avatar ?? chat.participant?.avatarUrl ?? null;
 
   let statusText = "";
-  if (isTyping) {
+  if (isBlocked) {
+    statusText = "";
+  } else if (isTyping) {
     statusText =
       isGroup && typingUserNames.length > 0
         ? `${typingUserNames.join(", ")} typing`
@@ -124,7 +143,8 @@ const ChatConversationView = ({
         : chat.name
     : null;
 
-  const callActionDisabled = isCallActive || Boolean(isGroup && activeGroupCall);
+  const callActionDisabled =
+    isCallActive || Boolean(isGroup && activeGroupCall) || isBlocked;
   const normalizedMessageQuery = messageSearchQuery.trim().toLowerCase();
   const displayedMessages =
     showMessageSearch && normalizedMessageQuery
@@ -183,14 +203,14 @@ const ChatConversationView = ({
                   <span className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full border-2 border-white bg-secondary text-secondary-foreground dark:border-surface">
                     <Users className="size-2.5" />
                   </span>
-                ) : (
+                ) : !isBlocked ? (
                   <span
                     className={cn(
                       "absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-white dark:border-surface",
                       chat.online ? "bg-emerald-500" : "bg-muted-foreground/40"
                     )}
                   />
-                )}
+                ) : null}
               </span>
 
               <span className="block min-w-0 flex-1">
@@ -199,7 +219,7 @@ const ChatConversationView = ({
                 </span>
 
                 <span className="mt-0.5 flex items-center gap-1.5">
-                  {isTyping ? (
+                  {isTyping && !isBlocked ? (
                     <span className="flex min-w-0 items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                       <span className="truncate">{statusText}</span>
                       <span className="flex items-end gap-0.5" aria-hidden="true">
@@ -216,7 +236,7 @@ const ChatConversationView = ({
                     <span
                       className={cn(
                         "truncate text-[11px] leading-tight",
-                        !isGroup && chat.online
+                        !isGroup && !isBlocked && chat.online
                           ? "font-medium text-emerald-600 dark:text-emerald-400"
                           : "text-muted-foreground"
                       )}
@@ -314,6 +334,23 @@ const ChatConversationView = ({
                   )}
                   {chat.pinned ? "Unpin conversation" : "Pin conversation"}
                 </DropdownMenuItem>
+                {!isGroup && chat.participant && blockedByMe && onUnblockUser && (
+                  <DropdownMenuItem
+                    onClick={() => setBlockActionConfirm("unblock")}
+                  >
+                    <ShieldOff className="size-4" />
+                    Unblock {chat.name}
+                  </DropdownMenuItem>
+                )}
+                {!isGroup && chat.participant && !isBlocked && onBlockUser && (
+                  <DropdownMenuItem
+                    onClick={() => setBlockActionConfirm("block")}
+                    className="text-destructive data-highlighted:bg-destructive/10"
+                  >
+                    <Ban className="size-4" />
+                    Block {chat.name}
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -546,15 +583,41 @@ const ChatConversationView = ({
             </div>
           </div>
         </div>
-      ) : requestRejected ? (
+      ) : isBlocked ? (
         <div
           className={cn(
             CHAT_CONTENT_CONTAINER_CLASS,
             "shrink-0 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           )}
         >
-          <div className="rounded-2xl border border-black/[0.06] bg-white px-4 py-3 text-center text-xs text-muted-foreground shadow-[0_2px_12px_rgba(0,0,0,0.06)] dark:border-white/10 dark:bg-surface">
-            This message request was declined. You can no longer send messages here.
+          <div className="flex flex-col gap-2 rounded-2xl border border-black/[0.06] bg-white px-4 py-3 text-xs text-muted-foreground shadow-[0_2px_12px_rgba(0,0,0,0.06)] dark:border-white/10 dark:bg-surface sm:flex-row sm:items-center sm:justify-between">
+            <span className={blockedByMe ? "text-left" : "w-full text-center"}>
+              {blockedByMe
+                ? `You blocked ${chat.name}. Messaging and calling are disabled.`
+                : chat.blockedBy
+                  ? "You cannot send messages or call this user."
+                  : "This message request was declined. You can no longer send messages here."}
+            </span>
+            {blockedByMe && chat.participant && onUnblockUser && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={blockBusy}
+                onClick={async () => {
+                  if (!chat.participant) return;
+                  setBlockBusy(true);
+                  try {
+                    await onUnblockUser(chat.participant.id);
+                  } finally {
+                    setBlockBusy(false);
+                  }
+                }}
+                className="shrink-0 cursor-pointer rounded-full px-4"
+              >
+                {blockBusy ? "Unblocking..." : "Unblock"}
+              </Button>
+            )}
           </div>
         </div>
       ) : (
@@ -606,6 +669,63 @@ const ChatConversationView = ({
           />
         </>
       )}
+
+      <Dialog
+        open={Boolean(blockActionConfirm)}
+        onOpenChange={(next) => {
+          if (!next && !blockBusy) setBlockActionConfirm(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {blockActionConfirm === "unblock"
+                ? `Unblock ${chat.name}?`
+                : `Block ${chat.name}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {blockActionConfirm === "unblock"
+                ? "You and this user will be able to message and call each other again."
+                : "Blocked users cannot message you, call you, or see your online status or last seen."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBlockActionConfirm(null)}
+              disabled={blockBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={blockActionConfirm === "unblock" ? "default" : "destructive"}
+              disabled={blockBusy || !chat.participant}
+              onClick={async () => {
+                if (!chat.participant) return;
+                setBlockBusy(true);
+                try {
+                  if (blockActionConfirm === "unblock") {
+                    await onUnblockUser?.(chat.participant.id);
+                  } else if (blockActionConfirm === "block") {
+                    await onBlockUser?.(chat.participant.id);
+                  }
+                  setBlockActionConfirm(null);
+                } finally {
+                  setBlockBusy(false);
+                }
+              }}
+            >
+              {blockBusy
+                ? "Processing..."
+                : blockActionConfirm === "unblock"
+                  ? "Unblock"
+                  : "Block"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 };

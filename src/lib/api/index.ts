@@ -7,11 +7,15 @@ export {
   logout,
 } from "./auth.api";
 export {
+  blockUser,
+  getBlockedUsers,
   getContacts,
   getMyProfile,
   getUserByUsername,
   searchUsers,
+  unblockUser,
   updateMyProfile,
+  type BlockRelationshipResult,
   type UpdateProfileInput,
 } from "./users.api";
 export {
