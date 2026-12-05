@@ -25,6 +25,7 @@ export {
   getConversation,
   getConversationParticipants,
   listConversations,
+  muteConversation,
   pinConversation,
   rejectMessageRequest,
   type CreateConversationInput,
@@ -33,10 +34,12 @@ export {
 export {
   deleteMessage,
   editMessage,
+  fetchVoiceAudioObjectUrl,
   getMessages,
   markConversationRead,
   markMessageRead,
   sendMessage,
+  sendVoiceMessage,
   type ListMessagesParams,
 } from "./messages.api";
 export {

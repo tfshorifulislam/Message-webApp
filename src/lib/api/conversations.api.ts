@@ -119,6 +119,19 @@ export async function pinConversation(
   );
 }
 
+export async function muteConversation(
+  conversationId: string,
+  muted: boolean
+): Promise<void> {
+  await apiRequest<PinConversationResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/mute`,
+    {
+      method: "PATCH",
+      body: { muted },
+    }
+  );
+}
+
 export async function acceptMessageRequest(
   conversationId: string
 ): Promise<Chat> {

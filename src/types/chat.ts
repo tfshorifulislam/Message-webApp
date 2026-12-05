@@ -64,13 +64,23 @@ export type Chat = {
   unreadCount: number;
   online: boolean;
   pinned: boolean;
+  muted?: boolean;
   participant: ChatParticipant | null;
   createdAt: string;
   updatedAt: string;
 };
 
 export type MessageStatus = "sending" | "sent" | "delivered" | "read";
-export type MessageContentType = "text" | "image" | "file";
+export type MessageContentType = "text" | "image" | "file" | "voice" | "system";
+
+export type VoiceMessageMetadata = {
+  id: string;
+  mimeType: string;
+  durationMs: number;
+  byteSize: number;
+  waveform: number[];
+  url: string;
+};
 
 export type Message = {
   id: string;
@@ -79,10 +89,19 @@ export type Message = {
   replyToId: string | null;
   content: string;
   messageType: MessageContentType;
+  voice?: VoiceMessageMetadata | null;
+  localAudioUrl?: string;
   status: MessageStatus;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+};
+
+export type VoiceDraftPayload = {
+  blob: Blob;
+  mimeType: string;
+  durationMs: number;
+  waveform: number[];
 };
 
 export type PaginationMeta = {
@@ -201,6 +220,7 @@ export type RightPannelProps = {
   onLogout: () => Promise<void>;
   isLoadingChats?: boolean;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
+  onToggleMute: (conversationId: string, muted: boolean) => Promise<void>;
   onMarkRead: (conversationId: string) => Promise<void>;
   onLeaveGroup: (conversationId: string) => Promise<void>;
   onDeleteGroup: (conversationId: string) => Promise<void>;
@@ -217,6 +237,7 @@ export type ChatConversationListProps = {
   emptyTitle?: string;
   emptyDescription?: string;
   onPinToggle?: (chat: Chat) => void;
+  onMuteToggle?: (chat: Chat) => void;
   onMarkRead?: (chat: Chat) => void;
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
@@ -236,9 +257,11 @@ export type ChatConversationViewProps = {
   onReplyMessage?: (message: Message) => void;
   onCancelReply?: () => void;
   onSendMessage: (content: string) => void;
+  onSendVoiceMessage?: (voice: VoiceDraftPayload) => Promise<void> | void;
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
+  onToggleMute?: (conversationId: string, muted: boolean) => Promise<void>;
   onAcceptRequest?: (conversationId: string) => Promise<void>;
   onRejectRequest?: (conversationId: string) => Promise<void>;
   onBlockUser?: (userId: string) => Promise<void>;
@@ -258,6 +281,7 @@ export type ChatConversationViewProps = {
 
 export type ChatMessageInputProps = {
   onSend: (message: string) => void;
+  onSendVoice?: (voice: VoiceDraftPayload) => Promise<void> | void;
   onTypingChange?: (isTyping: boolean) => void;
   replyingTo?: Message | null;
   replySenderName?: string | null;

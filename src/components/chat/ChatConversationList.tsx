@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import {
+  Bell,
+  BellOff,
   CheckCheck,
   Inbox,
   LogOut,
@@ -79,6 +81,7 @@ type ConversationRowProps = {
   isActive: boolean;
   onSelectChat: (chat: Chat) => void;
   onPinToggle?: (chat: Chat) => void;
+  onMuteToggle?: (chat: Chat) => void;
   onMarkRead?: (chat: Chat) => void;
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
@@ -91,6 +94,7 @@ function ConversationRow({
   isActive,
   onSelectChat,
   onPinToggle,
+  onMuteToggle,
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
@@ -176,6 +180,12 @@ function ConversationRow({
                   Blocked
                 </span>
               )}
+              {chat.muted && (
+                <BellOff
+                  className="size-3 shrink-0 text-muted-foreground"
+                  aria-label="Muted"
+                />
+              )}
               {chat.pinned && (
                 <Pin
                   className="size-3 shrink-0 rotate-45 text-muted-foreground"
@@ -237,6 +247,15 @@ function ConversationRow({
             {chat.pinned ? "Unpin" : "Pin to top"}
           </DropdownMenuItem>
 
+          <DropdownMenuItem onClick={() => runAction(onMuteToggle)}>
+            {chat.muted ? (
+              <Bell className="size-4" />
+            ) : (
+              <BellOff className="size-4" />
+            )}
+            {chat.muted ? "Unmute notifications" : "Mute notifications"}
+          </DropdownMenuItem>
+
           <DropdownMenuItem
             onClick={() => runAction(onDeleteConversation)}
             className="text-destructive data-highlighted:bg-destructive/10"
@@ -285,6 +304,7 @@ const ChatConversationList = ({
   emptyTitle,
   emptyDescription,
   onPinToggle,
+  onMuteToggle,
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
@@ -343,6 +363,7 @@ const ChatConversationList = ({
           isActive={selectedChatId === chat.id}
           onSelectChat={onSelectChat}
           onPinToggle={onPinToggle}
+          onMuteToggle={onMuteToggle}
           onMarkRead={onMarkRead}
           onLeaveGroup={onLeaveGroup}
           onDeleteGroup={onDeleteGroup}

@@ -1,19 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CornerUpLeft,
+  Loader2,
   Mic,
   Paperclip,
+  Pause,
+  Play,
   Send,
   Smile,
   Square,
+  Trash2,
   X,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { ChatMessageInputProps } from "@/types/chat";
+import type { ChatMessageInputProps, VoiceDraftPayload } from "@/types/chat";
 import { countMessageChars } from "@/lib/messageRequest";
+import {
+  downsampleWaveform,
+  formatVoiceDuration,
+  pickSupportedVoiceMimeType,
+  VOICE_MAX_DURATION_SECONDS,
+} from "@/lib/voiceMessage";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 const TYPING_TIMEOUT_MS = 1500;
@@ -32,8 +42,13 @@ const QUICK_EMOJIS = [
   "🤔",
 ];
 
+type VoiceDraftState = VoiceDraftPayload & {
+  objectUrl: string;
+};
+
 const ChatMessageInput = ({
   onSend,
+  onSendVoice,
   onTypingChange,
   replyingTo = null,
   replySenderName = null,
@@ -48,18 +63,38 @@ const ChatMessageInput = ({
   const [message, setMessage] = useState("");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingMs, setRecordingMs] = useState(0);
+  const [liveLevels, setLiveLevels] = useState<number[]>(() =>
+    Array(18).fill(0.18)
+  );
+  const [voiceDraft, setVoiceDraft] = useState<VoiceDraftState | null>(null);
+  const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+  const [previewCurrentMs, setPreviewCurrentMs] = useState(0);
+  const [sendingVoice, setSendingVoice] = useState(false);
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
 
   const isTypingRef = useRef(false);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const levelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const samplesRef = useRef<number[]>([]);
+  const recordingStartedAtRef = useRef<number>(0);
+  const stopIntentRef = useRef<"cancel" | "preview" | "send">("preview");
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voiceDraftUrlRef = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onSendVoiceRef = useRef(onSendVoice);
 
-  const stopTyping = () => {
+  useEffect(() => {
+    onSendVoiceRef.current = onSendVoice;
+  }, [onSendVoice]);
+
+  const stopTyping = useCallback(() => {
     if (typingTimerRef.current) {
       clearTimeout(typingTimerRef.current);
       typingTimerRef.current = null;
@@ -68,12 +103,16 @@ const ChatMessageInput = ({
       isTypingRef.current = false;
       onTypingChange?.(false);
     }
-  };
+  }, [onTypingChange]);
 
-  const cleanupRecorder = () => {
+  const stopMediaHardware = useCallback(() => {
     if (recordingTimerRef.current) {
       clearInterval(recordingTimerRef.current);
       recordingTimerRef.current = null;
+    }
+    if (levelTimerRef.current) {
+      clearInterval(levelTimerRef.current);
+      levelTimerRef.current = null;
     }
     if (mediaStreamRef.current) {
       for (const track of mediaStreamRef.current.getTracks()) {
@@ -81,18 +120,56 @@ const ChatMessageInput = ({
       }
       mediaStreamRef.current = null;
     }
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
     mediaRecorderRef.current = null;
-    setIsRecording(false);
-    setRecordingSeconds(0);
-  };
+  }, []);
+
+  const clearPreviewDraft = useCallback(() => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+    if (voiceDraftUrlRef.current) {
+      URL.revokeObjectURL(voiceDraftUrlRef.current);
+      voiceDraftUrlRef.current = null;
+    }
+    setVoiceDraft(null);
+    setIsPlayingPreview(false);
+    setPreviewCurrentMs(0);
+  }, []);
 
   useEffect(() => {
     return () => {
       stopTyping();
-      cleanupRecorder();
+      stopIntentRef.current = "cancel";
+      try {
+        if (mediaRecorderRef.current?.state === "recording") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // Ignore unmount stop errors
+      }
+      stopMediaHardware();
+      clearPreviewDraft();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [clearPreviewDraft, stopMediaHardware, stopTyping]);
+
+  useEffect(() => {
+    if (disabled && isRecording) {
+      stopIntentRef.current = "cancel";
+      try {
+        if (mediaRecorderRef.current?.state === "recording") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // Ignore stop errors
+      }
+      stopMediaHardware();
+    }
+  }, [disabled, isRecording, stopMediaHardware]);
 
   useEffect(() => {
     if (replyingTo) {
@@ -138,6 +215,9 @@ const ChatMessageInput = ({
     maxCharacters !== null && projectedTotalChars > maxCharacters;
   const sendBlocked =
     disabled || messageQuotaReached || charQuotaAlreadyReached || exceedsCharQuota;
+  const voiceActionDisabled = disabled || messageQuotaReached;
+  const activeRecording = isRecording && !disabled;
+  const activeVoiceDraft = !disabled ? voiceDraft : null;
 
   const handleSend = () => {
     const content = message.trim();
@@ -168,41 +248,221 @@ const ChatMessageInput = ({
     textareaRef.current?.focus();
   };
 
-  const handleToggleRecording = async () => {
-    if (isRecording) {
-      const duration = recordingSeconds;
-      mediaRecorderRef.current?.stop();
-      cleanupRecorder();
-      if (duration > 0) {
-        onSend(`[Voice message · ${duration}s]`);
-      }
-      return;
+  const submitVoicePayload = useCallback(async (payload: VoiceDraftPayload) => {
+    if (!onSendVoiceRef.current) return;
+    setSendingVoice(true);
+    setComposerNotice(null);
+    try {
+      await onSendVoiceRef.current(payload);
+      clearPreviewDraft();
+    } catch (err) {
+      setComposerNotice(
+        err instanceof Error ? err.message : "Failed to send voice message"
+      );
+    } finally {
+      setSendingVoice(false);
     }
+  }, [clearPreviewDraft]);
+
+  const stopRecordingWithIntent = (intent: "cancel" | "preview" | "send") => {
+    stopIntentRef.current = intent;
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+      } catch {
+        stopMediaHardware();
+        setIsRecording(false);
+        setRecordingMs(0);
+      }
+    } else {
+      stopMediaHardware();
+      setIsRecording(false);
+      setRecordingMs(0);
+    }
+  };
+
+  const startRecording = async () => {
+    if (voiceActionDisabled || isRecording || sendingVoice) return;
 
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
     ) {
-      setComposerNotice("Audio recording is not supported in this browser.");
+      setComposerNotice("Voice recording is not supported in this browser.");
+      return;
+    }
+
+    clearPreviewDraft();
+    setShowEmojiPicker(false);
+    setComposerNotice(null);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      mediaStreamRef.current = stream;
+
+      const selectedMime = pickSupportedVoiceMimeType();
+      const recorder = selectedMime
+        ? new MediaRecorder(stream, { mimeType: selectedMime })
+        : new MediaRecorder(stream);
+
+      chunksRef.current = [];
+      samplesRef.current = [];
+      stopIntentRef.current = "preview";
+      recordingStartedAtRef.current = Date.now();
+      mediaRecorderRef.current = recorder;
+
+      // Capture real-time mic amplitude bars where Web Audio API is available
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioContextRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+          levelTimerRef.current = setInterval(() => {
+            analyser.getByteTimeDomainData(dataArray);
+            let peak = 0;
+            for (let i = 0; i < dataArray.length; i += 1) {
+              const amplitude = Math.abs(dataArray[i] - 128) / 128;
+              if (amplitude > peak) peak = amplitude;
+            }
+            const normalized = Math.min(1, Math.max(0.12, peak * 2.2));
+            samplesRef.current.push(normalized);
+            setLiveLevels((prev) => [...prev.slice(1), normalized]);
+          }, 70);
+        }
+      } catch {
+        // Fallback if AnalyserNode cannot attach
+      }
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const elapsedMs = Math.max(0, Date.now() - recordingStartedAtRef.current);
+        const finalMime =
+          recorder.mimeType || selectedMime || "audio/webm";
+        const recordedChunks = chunksRef.current;
+        const recordedSamples = samplesRef.current;
+        const intent = stopIntentRef.current;
+
+        chunksRef.current = [];
+        samplesRef.current = [];
+        stopMediaHardware();
+        setIsRecording(false);
+        setRecordingMs(0);
+
+        if (intent === "cancel") {
+          return;
+        }
+
+        const blob = new Blob(recordedChunks, { type: finalMime });
+        if (blob.size === 0 || elapsedMs < 250) {
+          setComposerNotice("Recording was too short. Hold or speak longer.");
+          return;
+        }
+
+        const draftPayload: VoiceDraftPayload = {
+          blob,
+          mimeType: finalMime,
+          durationMs: elapsedMs,
+          waveform: downsampleWaveform(recordedSamples),
+        };
+
+        if (intent === "send") {
+          void submitVoicePayload(draftPayload);
+          return;
+        }
+
+        const objectUrl = URL.createObjectURL(blob);
+        voiceDraftUrlRef.current = objectUrl;
+        setVoiceDraft({ ...draftPayload, objectUrl });
+        setPreviewCurrentMs(0);
+        setIsPlayingPreview(false);
+      };
+
+      recorder.onerror = () => {
+        stopMediaHardware();
+        setIsRecording(false);
+        setRecordingMs(0);
+        setComposerNotice("Microphone recording error. Please try again.");
+      };
+
+      recorder.start(250);
+      setIsRecording(true);
+      setRecordingMs(0);
+      setLiveLevels(Array(18).fill(0.18));
+
+      recordingTimerRef.current = setInterval(() => {
+        const elapsed = Date.now() - recordingStartedAtRef.current;
+        setRecordingMs(elapsed);
+        if (elapsed >= VOICE_MAX_DURATION_SECONDS * 1000) {
+          stopRecordingWithIntent("preview");
+        }
+      }, 200);
+    } catch {
+      setComposerNotice("Microphone permission denied.");
+      stopMediaHardware();
+      setIsRecording(false);
+      setRecordingMs(0);
+    }
+  };
+
+  const handleTogglePreviewPlayback = async () => {
+    if (!voiceDraft) return;
+
+    if (isPlayingPreview && previewAudioRef.current) {
+      previewAudioRef.current.pause();
       return;
     }
 
     try {
-      setComposerNotice(null);
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
-      setRecordingSeconds(0);
-      recordingTimerRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => prev + 1);
-      }, 1000);
+      let audio = previewAudioRef.current;
+      if (!audio || audio.src !== voiceDraft.objectUrl) {
+        if (audio) audio.pause();
+        audio = new Audio(voiceDraft.objectUrl);
+        audio.addEventListener("timeupdate", () => {
+          setPreviewCurrentMs(Math.round(audio!.currentTime * 1000));
+        });
+        audio.addEventListener("play", () => setIsPlayingPreview(true));
+        audio.addEventListener("pause", () => setIsPlayingPreview(false));
+        audio.addEventListener("ended", () => {
+          setIsPlayingPreview(false);
+          setPreviewCurrentMs(0);
+          audio!.currentTime = 0;
+        });
+        previewAudioRef.current = audio;
+      }
+      await audio.play();
     } catch {
-      setComposerNotice("Microphone permission denied.");
-      cleanupRecorder();
+      setComposerNotice("Unable to preview recording in this browser.");
+    }
+  };
+
+  const handleScrubPreview = (nextMs: number) => {
+    if (!voiceDraft) return;
+    const clamped = Math.min(voiceDraft.durationMs, Math.max(0, nextMs));
+    setPreviewCurrentMs(clamped);
+    if (previewAudioRef.current) {
+      previewAudioRef.current.currentTime = clamped / 1000;
     }
   };
 
@@ -222,7 +482,9 @@ const ChatMessageInput = ({
               Replying to {replySenderName || "message"}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {replyingTo.content}
+              {replyingTo.messageType === "voice"
+                ? "Voice message"
+                : replyingTo.content}
             </p>
           </div>
           {onCancelReply && (
@@ -279,116 +541,248 @@ const ChatMessageInput = ({
 
       {/* Floating White Pill Message Composer */}
       <div className="flex min-h-[50px] items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-2.5 py-1 shadow-[0_2px_12px_rgba(0,0,0,0.06)] transition-shadow focus-within:ring-2 focus-within:ring-primary/25 dark:border-white/10 dark:bg-surface">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
-          onClick={() => fileInputRef.current?.click()}
-          className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-          aria-label="Attach file"
-          title="Attach file"
-        >
-          <Paperclip className="size-[19px]" />
-        </Button>
-
-        {isRecording ? (
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-2 text-xs font-medium text-rose-600 dark:text-rose-400">
-            <span className="size-2 animate-pulse rounded-full bg-rose-500" />
-            <span>Recording {recordingSeconds}s...</span>
-            <button
+        {activeRecording ? (
+          <>
+            <Button
               type="button"
-              onClick={cleanupRecorder}
-              className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground"
+              variant="ghost"
+              size="icon"
+              onClick={() => stopRecordingWithIntent("cancel")}
+              className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              aria-label="Cancel voice recording"
+              title="Cancel recording"
             >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <Textarea
-            ref={textareaRef}
-            value={message}
-            disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
-            onChange={(e) => handleChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSend();
-              } else if (e.key === "Escape" && replyingTo) {
-                e.preventDefault();
-                onCancelReply?.();
+              <Trash2 className="size-[18px]" />
+            </Button>
+
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 px-1">
+              <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-rose-500" />
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                {formatVoiceDuration(recordingMs)}
+              </span>
+              <div
+                className="flex h-6 min-w-0 flex-1 items-center gap-[3px] overflow-hidden"
+                aria-hidden="true"
+              >
+                {liveLevels.map((lvl, idx) => (
+                  <span
+                    key={idx}
+                    style={{ height: `${Math.round(Math.max(0.16, lvl) * 22)}px` }}
+                    className="w-[3px] shrink-0 rounded-full bg-rose-500/75 transition-all duration-75"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => stopRecordingWithIntent("preview")}
+              className="size-9 shrink-0 cursor-pointer rounded-full border-rose-500/30 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+              aria-label="Stop recording to preview"
+              title="Stop & preview"
+            >
+              <Square className="size-3.5 fill-current" />
+            </Button>
+
+            <Button
+              type="button"
+              size="icon"
+              onClick={() => stopRecordingWithIntent("send")}
+              className="size-9 shrink-0 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95"
+              aria-label="Send voice message"
+              title="Send voice message"
+            >
+              <Send className="size-4" />
+            </Button>
+          </>
+        ) : activeVoiceDraft ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={sendingVoice}
+              onClick={clearPreviewDraft}
+              className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              aria-label="Discard voice draft"
+              title="Discard voice note"
+            >
+              <Trash2 className="size-[18px]" />
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              disabled={sendingVoice}
+              onClick={() => void handleTogglePreviewPlayback()}
+              className="size-9 shrink-0 cursor-pointer rounded-full"
+              aria-label={isPlayingPreview ? "Pause preview" : "Play preview"}
+              title={isPlayingPreview ? "Pause" : "Preview"}
+            >
+              {isPlayingPreview ? (
+                <Pause className="size-4 fill-current" />
+              ) : (
+                <Play className="ml-0.5 size-4 fill-current" />
+              )}
+            </Button>
+
+            <div className="relative flex h-7 min-w-0 flex-1 items-center gap-[2px] px-1">
+              {activeVoiceDraft.waveform.map((peak, idx) => {
+                const progress =
+                  activeVoiceDraft.durationMs > 0
+                    ? previewCurrentMs / activeVoiceDraft.durationMs
+                    : 0;
+                const filled =
+                  progress >= (idx + 1) / activeVoiceDraft.waveform.length;
+                return (
+                  <span
+                    key={idx}
+                    style={{ height: `${Math.round(Math.max(0.16, peak) * 22)}px` }}
+                    className={cn(
+                      "min-w-[2px] flex-1 rounded-full transition-colors",
+                      filled ? "bg-primary" : "bg-muted-foreground/30"
+                    )}
+                  />
+                );
+              })}
+              <input
+                type="range"
+                min={0}
+                max={Math.max(100, activeVoiceDraft.durationMs)}
+                step={50}
+                value={Math.min(previewCurrentMs, activeVoiceDraft.durationMs)}
+                onChange={(e) => handleScrubPreview(Number(e.target.value))}
+                aria-label="Seek voice preview"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
+
+            <span className="shrink-0 px-1 text-xs font-medium tabular-nums text-muted-foreground">
+              {formatVoiceDuration(
+                isPlayingPreview || previewCurrentMs > 0
+                  ? previewCurrentMs
+                  : activeVoiceDraft.durationMs
+              )}
+            </span>
+
+            <Button
+              type="button"
+              size="icon"
+              disabled={sendingVoice || voiceActionDisabled}
+              onClick={() =>
+                void submitVoicePayload({
+                  blob: activeVoiceDraft.blob,
+                  mimeType: activeVoiceDraft.mimeType,
+                  durationMs: activeVoiceDraft.durationMs,
+                  waveform: activeVoiceDraft.waveform,
+                })
               }
-            }}
-            placeholder={
-              messageQuotaReached || charQuotaAlreadyReached
-                ? "Message request limit reached"
-                : "Message"
-            }
-            aria-label="Message"
-            className="max-h-32 min-h-9 flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-sm leading-5 shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
-            rows={1}
-          />
-        )}
-
-        {maxCharacters !== null && (
-          <span
-            className={cn(
-              "shrink-0 px-1 text-[11px] font-medium tabular-nums",
-              exceedsCharQuota || charQuotaAlreadyReached
-                ? "text-destructive"
-                : "text-muted-foreground"
-            )}
-          >
-            {projectedTotalChars}/{maxCharacters}
-          </span>
-        )}
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
-          onClick={() => setShowEmojiPicker((prev) => !prev)}
-          className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-          aria-label="Insert emoji"
-          title="Emoji"
-        >
-          <Smile className="size-[19px]" />
-        </Button>
-
-        {hasText ? (
-          <Button
-            type="button"
-            size="icon"
-            disabled={sendBlocked}
-            className="size-9 shrink-0 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={handleSend}
-            aria-label="Send message"
-            title="Send message"
-          >
-            <Send className="size-4" />
-          </Button>
+              className="size-9 shrink-0 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95 disabled:opacity-60"
+              aria-label="Send voice message"
+              title="Send voice message"
+            >
+              {sendingVoice ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Send className="size-4" />
+              )}
+            </Button>
+          </>
         ) : (
-          <Button
-            type="button"
-            variant={isRecording ? "destructive" : "ghost"}
-            size="icon"
-            disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
-            onClick={() => void handleToggleRecording()}
-            className={
-              isRecording
-                ? "size-9 shrink-0 cursor-pointer rounded-full"
-                : "size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-            }
-            aria-label={isRecording ? "Stop and send voice note" : "Record voice message"}
-            title={isRecording ? "Stop & send" : "Voice message"}
-          >
-            {isRecording ? (
-              <Square className="size-4" />
-            ) : (
-              <Mic className="size-[19px]" />
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
+              onClick={() => fileInputRef.current?.click()}
+              className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+              aria-label="Attach file"
+              title="Attach file"
+            >
+              <Paperclip className="size-[19px]" />
+            </Button>
+
+            <Textarea
+              ref={textareaRef}
+              value={message}
+              disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
+              onChange={(e) => handleChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSend();
+                } else if (e.key === "Escape" && replyingTo) {
+                  e.preventDefault();
+                  onCancelReply?.();
+                }
+              }}
+              placeholder={
+                messageQuotaReached || charQuotaAlreadyReached
+                  ? "Message request limit reached"
+                  : "Message"
+              }
+              aria-label="Message"
+              className="max-h-32 min-h-9 flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-sm leading-5 shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+              rows={1}
+            />
+
+            {maxCharacters !== null && (
+              <span
+                className={cn(
+                  "shrink-0 px-1 text-[11px] font-medium tabular-nums",
+                  exceedsCharQuota || charQuotaAlreadyReached
+                    ? "text-destructive"
+                    : "text-muted-foreground"
+                )}
+              >
+                {projectedTotalChars}/{maxCharacters}
+              </span>
             )}
-          </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled || messageQuotaReached || charQuotaAlreadyReached}
+              onClick={() => setShowEmojiPicker((prev) => !prev)}
+              className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+              aria-label="Insert emoji"
+              title="Emoji"
+            >
+              <Smile className="size-[19px]" />
+            </Button>
+
+            {hasText ? (
+              <Button
+                type="button"
+                size="icon"
+                disabled={sendBlocked}
+                className="size-9 shrink-0 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={handleSend}
+                aria-label="Send message"
+                title="Send message"
+              >
+                <Send className="size-4" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={voiceActionDisabled || sendingVoice}
+                onClick={() => void startRecording()}
+                className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Record voice message"
+                title="Voice message"
+              >
+                <Mic className="size-[19px]" />
+              </Button>
+            )}
+          </>
         )}
       </div>
     </div>

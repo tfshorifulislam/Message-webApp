@@ -97,6 +97,16 @@ export async function apiRequest<T>(
   if (body !== undefined) {
     if (body instanceof FormData) {
       requestBody = body;
+    } else if (body instanceof Blob) {
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", body.type || "application/octet-stream");
+      }
+      requestBody = body;
+    } else if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/octet-stream");
+      }
+      requestBody = body as BodyInit;
     } else {
       if (!headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");

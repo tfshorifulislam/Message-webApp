@@ -30,6 +30,7 @@ import {
   isFinalizedCall,
 } from "@/lib/callDisplay";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
+import VoiceMessagePlayer from "./VoiceMessagePlayer";
 
 function dateKey(iso: string): string {
   const date = new Date(iso);
@@ -546,18 +547,20 @@ const ChatMessageList = ({
                         <Reply className="size-3.5" />
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                      onClick={() => startEdit(message.id, message.content)}
-                      disabled={submittingId === message.id}
-                      aria-label="Edit message"
-                      title="Edit"
-                    >
-                      <Pencil className="size-3.5" />
-                    </Button>
+                    {message.messageType !== "voice" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
+                        onClick={() => startEdit(message.id, message.content)}
+                        disabled={submittingId === message.id}
+                        aria-label="Edit message"
+                        title="Edit"
+                      >
+                        <Pencil className="size-3.5" />
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
@@ -600,7 +603,9 @@ const ChatMessageList = ({
                         {repliedSenderName}
                       </p>
                       <p className="line-clamp-2 text-xs leading-snug text-muted-foreground">
-                        {repliedMessage.content}
+                        {repliedMessage.messageType === "voice"
+                          ? "Voice message"
+                          : repliedMessage.content}
                       </p>
                     </div>
                   )}
@@ -651,6 +656,17 @@ const ChatMessageList = ({
                       <Ban className="size-3.5 shrink-0" />
                       {message.content}
                     </p>
+                  ) : message.messageType === "voice" &&
+                    (message.voice || message.localAudioUrl) ? (
+                    <VoiceMessagePlayer
+                      messageId={message.id}
+                      voiceUrl={message.voice?.url}
+                      localAudioUrl={message.localAudioUrl}
+                      durationMs={message.voice?.durationMs ?? 0}
+                      waveform={message.voice?.waveform}
+                      isMine={isMine}
+                      isSending={message.status === "sending"}
+                    />
                   ) : (
                     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
                       {message.content}

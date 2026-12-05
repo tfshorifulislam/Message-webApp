@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   AtSign,
   Ban,
+  Bell,
+  BellOff,
   CalendarDays,
   Check,
   Crown,
@@ -97,6 +99,7 @@ type ConversationDetailsSidebarProps = {
   participants?: ConversationParticipant[];
   isLoadingMessages?: boolean;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
+  onToggleMute?: (conversationId: string, muted: boolean) => Promise<void>;
   onGroupUpdated: (updated: Chat) => void;
   onParticipantsUpdated: (participants: ConversationParticipant[]) => void;
   onGroupRemoved: (conversationId: string) => void;
@@ -333,6 +336,7 @@ const ConversationDetailsSidebar = ({
   participants = [],
   isLoadingMessages = false,
   onTogglePin,
+  onToggleMute,
   onGroupUpdated,
   onParticipantsUpdated,
   onGroupRemoved,
@@ -499,6 +503,21 @@ const ConversationDetailsSidebar = ({
       await onTogglePin(chat.id, !chat.pinned);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update pin");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleMute = async () => {
+    if (!onToggleMute) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onToggleMute(chat.id, !chat.muted);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update mute preference"
+      );
     } finally {
       setBusy(false);
     }
@@ -1300,6 +1319,19 @@ const ConversationDetailsSidebar = ({
                   onClick={() => void handleTogglePin()}
                   disabled={busy}
                 />
+
+                {onToggleMute && (
+                  <RowButton
+                    icon={chat.muted ? Bell : BellOff}
+                    label={
+                      chat.muted
+                        ? "Unmute notifications"
+                        : "Mute notifications"
+                    }
+                    onClick={() => void handleToggleMute()}
+                    disabled={busy}
+                  />
+                )}
 
                 {!isGroup && chat.participant && blockedByMe && onUnblockUser && (
                   <RowButton

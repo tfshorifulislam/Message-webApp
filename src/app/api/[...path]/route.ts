@@ -44,6 +44,8 @@ async function proxyRequest(
     "x-csrf-token",
     "origin",
     "accept",
+    "range",
+    "if-range",
     "user-agent",
     "x-forwarded-for",
   ];

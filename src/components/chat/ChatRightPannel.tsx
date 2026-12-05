@@ -72,6 +72,7 @@ const ChatRightPannel = ({
   onLogout,
   isLoadingChats = false,
   onTogglePin,
+  onToggleMute,
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
@@ -164,6 +165,16 @@ const ChatRightPannel = ({
       await onTogglePin(chat.id, !chat.pinned);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Failed to update pin");
+    }
+  };
+
+  const handleMuteToggle = async (chat: Chat) => {
+    try {
+      await onToggleMute(chat.id, !chat.muted);
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : "Failed to update mute preference"
+      );
     }
   };
 
@@ -362,6 +373,7 @@ const ChatRightPannel = ({
             emptyTitle={emptyState?.title}
             emptyDescription={emptyState?.description}
             onPinToggle={handlePinToggle}
+            onMuteToggle={handleMuteToggle}
             onMarkRead={handleMarkRead}
             onLeaveGroup={(chat) => requestGroupAction("leave", chat)}
             onDeleteGroup={(chat) => requestGroupAction("delete", chat)}

@@ -38,10 +38,12 @@ import {
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
 import { ringtoneController } from "@/lib/webrtc/ringtone";
+import { resolveGroupRingtoneMode } from "@/lib/conversationMute";
 
 type UseGroupWebRTCCallOptions = {
   currentUserId: string | null;
   onCallRecordFinalized?: (call: CallRecord) => void;
+  mutedConversationIds?: ReadonlySet<string>;
 };
 
 function parseParticipantMetadata(participant: Participant): {
@@ -100,6 +102,7 @@ function isOverconstrainedError(err: unknown): boolean {
 export function useGroupWebRTCCall({
   currentUserId,
   onCallRecordFinalized,
+  mutedConversationIds,
 }: UseGroupWebRTCCallOptions) {
   const [groupCallState, setGroupCallState] = useState<GroupCallUiState>("idle");
   const [activeGroupCall, setActiveGroupCall] =
@@ -784,9 +787,17 @@ export function useGroupWebRTCCall({
   useEffect(() => {
     ringtoneController.setSourceState(
       "group",
-      groupCallState === "ringing" ? "incoming" : "none"
+      resolveGroupRingtoneMode({
+        groupCallState,
+        conversationId: incomingGroupCall?.summary.conversationId,
+        mutedConversationIds,
+      })
     );
-  }, [groupCallState]);
+  }, [
+    groupCallState,
+    incomingGroupCall?.summary.conversationId,
+    mutedConversationIds,
+  ]);
 
   useEffect(() => {
     return () => {

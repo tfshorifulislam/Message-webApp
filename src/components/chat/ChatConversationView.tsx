@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
   ArrowLeft,
   Ban,
+  Bell,
+  BellOff,
   History,
   Info,
   MoreVertical,
@@ -75,9 +77,11 @@ const ChatConversationView = ({
   onReplyMessage,
   onCancelReply,
   onSendMessage,
+  onSendVoiceMessage,
   onEditMessage,
   onDeleteMessage,
   onTogglePin,
+  onToggleMute,
   onAcceptRequest,
   onRejectRequest,
   onBlockUser,
@@ -219,8 +223,16 @@ const ChatConversationView = ({
               </span>
 
               <span className="block min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-semibold leading-tight tracking-tight text-foreground">
-                  {chat.name}
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="truncate text-[14px] font-semibold leading-tight tracking-tight text-foreground">
+                    {chat.name}
+                  </span>
+                  {chat.muted && (
+                    <BellOff
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-label="Muted notifications"
+                    />
+                  )}
                 </span>
 
                 <span className="mt-0.5 flex items-center gap-1.5">
@@ -340,6 +352,18 @@ const ChatConversationView = ({
                   )}
                   {chat.pinned ? "Unpin conversation" : "Pin conversation"}
                 </DropdownMenuItem>
+                {onToggleMute && (
+                  <DropdownMenuItem
+                    onClick={() => void onToggleMute(chat.id, !chat.muted)}
+                  >
+                    {chat.muted ? (
+                      <Bell className="size-4" />
+                    ) : (
+                      <BellOff className="size-4" />
+                    )}
+                    {chat.muted ? "Unmute notifications" : "Mute notifications"}
+                  </DropdownMenuItem>
+                )}
                 {!isGroup && chat.participant && blockedByMe && onUnblockUser && (
                   <DropdownMenuItem
                     onClick={() => setBlockActionConfirm("unblock")}
@@ -658,6 +682,7 @@ const ChatConversationView = ({
 
           <ChatMessageInput
             onSend={onSendMessage}
+            onSendVoice={onSendVoiceMessage}
             onTypingChange={onTypingChange}
             replyingTo={replyingTo}
             replySenderName={replySenderName}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { AlertCircle, X } from "lucide-react";
@@ -16,6 +16,7 @@ import ConversationDetailsSidebar from "./ConversationDetailsSidebar";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 import { notificationSounds } from "@/lib/audio/notificationSounds";
+import { shouldPlayIncomingMessageSound } from "@/lib/conversationMute";
 import {
   countMessageChars,
   getCallDisabledReasonForChat,
@@ -48,9 +49,11 @@ import {
   leaveGroup,
   listConversations,
   markConversationRead,
+  muteConversation,
   pinConversation,
   rejectMessageRequest,
   sendMessage,
+  sendVoiceMessage,
   unblockUser,
   updateMyProfile,
 } from "@/lib/api";
@@ -66,6 +69,7 @@ import {
   leaveConversationRoom,
   SOCKET_EVENTS,
   type ConversationDeletedPayload,
+  type ConversationMuteUpdatedPayload,
   type ConversationReadPayload,
   type ConversationRequestUpdatedPayload,
   type GroupMemberAddedPayload,
@@ -87,6 +91,7 @@ import type {
   ConversationParticipant,
   Message,
   PublicUser,
+  VoiceDraftPayload,
 } from "@/types/chat";
 
 function upsertMessageList(list: Message[], incoming: Message): Message[] {
@@ -140,7 +145,13 @@ const ChatLayout = () => {
 
   const selectedChatIdRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
+  const chatsRef = useRef<Chat[]>([]);
   const countedRequestMsgIdsRef = useRef<Set<string>>(new Set());
+
+  const mutedConversationIds = useMemo(
+    () => new Set(chats.filter((c) => c.muted).map((c) => c.id)),
+    [chats]
+  );
 
   const removeConversationFromState = useCallback((conversationId: string) => {
     leaveConversationRoom(conversationId);
@@ -195,11 +206,13 @@ const ChatLayout = () => {
   const webRtcCall = useWebRTCCall({
     currentUserId: currentUser?.id ?? null,
     onCallRecordFinalized: handleCallRecordFinalized,
+    mutedConversationIds,
   });
 
   const groupCall = useGroupWebRTCCall({
     currentUserId: currentUser?.id ?? null,
     onCallRecordFinalized: handleCallRecordFinalized,
+    mutedConversationIds,
   });
 
   const callErrorBanner =
@@ -217,6 +230,10 @@ const ChatLayout = () => {
   useEffect(() => {
     currentUserIdRef.current = currentUser?.id ?? null;
   }, [currentUser]);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
 
   // 1. Handle auth state machine redirects and load initial conversations
   useEffect(() => {
@@ -323,8 +340,24 @@ const ChatLayout = () => {
         Boolean(currentUserIdRef.current) &&
         incoming.senderId !== currentUserIdRef.current;
 
+      const knownChat = chatsRef.current.find(
+        (c) => c.id === incoming.conversationId
+      );
+
       if (isFromOther && !incoming.deletedAt) {
-        notificationSounds.playIncoming(incoming.id);
+        if (knownChat) {
+          if (
+            shouldPlayIncomingMessageSound({
+              isFromOther,
+              deletedAt: incoming.deletedAt,
+              muted: Boolean(knownChat.muted),
+            })
+          ) {
+            notificationSounds.playIncoming(incoming.id);
+          } else {
+            notificationSounds.markSeen(incoming.id, "incoming");
+          }
+        }
       }
 
       if (isCurrentChat && isFromOther) {
@@ -337,13 +370,29 @@ const ChatLayout = () => {
       if (shouldCountForRequest) {
         countedRequestMsgIdsRef.current.add(incoming.id);
       }
-      const incomingCharCount = countMessageChars(incoming.content);
+      const incomingCharCount =
+        incoming.messageType === "voice"
+          ? 0
+          : countMessageChars(incoming.content);
 
       setChats((prev) => {
         const exists = prev.some((c) => c.id === incoming.conversationId);
         if (!exists) {
           void getConversation(incoming.conversationId)
             .then((conv) => {
+              if (isFromOther && !incoming.deletedAt) {
+                if (
+                  shouldPlayIncomingMessageSound({
+                    isFromOther,
+                    deletedAt: incoming.deletedAt,
+                    muted: Boolean(conv.muted),
+                  })
+                ) {
+                  notificationSounds.playIncoming(incoming.id);
+                } else {
+                  notificationSounds.markSeen(incoming.id, "incoming");
+                }
+              }
               setChats((curr) =>
                 curr.some((c) => c.id === conv.id) ? curr : [conv, ...curr]
               );
@@ -801,6 +850,23 @@ const ChatLayout = () => {
       }
     };
 
+    const handleConversationMuteUpdated = (
+      payload: ConversationMuteUpdatedPayload
+    ) => {
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === payload.conversationId
+            ? { ...chat, muted: payload.muted }
+            : chat
+        )
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, muted: payload.muted }
+          : prev
+      );
+    };
+
     socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -812,6 +878,10 @@ const ChatLayout = () => {
     socket.on(
       SOCKET_EVENTS.CONVERSATION_REQUEST_UPDATED,
       handleConversationRequestUpdated
+    );
+    socket.on(
+      SOCKET_EVENTS.CONVERSATION_MUTE_UPDATED,
+      handleConversationMuteUpdated
     );
     socket.on(SOCKET_EVENTS.RELATIONSHIP_UPDATED, handleRelationshipUpdated);
     socket.on(SOCKET_EVENTS.TYPING_START, handleTypingStart);
@@ -839,6 +909,10 @@ const ChatLayout = () => {
       socket.off(
         SOCKET_EVENTS.CONVERSATION_REQUEST_UPDATED,
         handleConversationRequestUpdated
+      );
+      socket.off(
+        SOCKET_EVENTS.CONVERSATION_MUTE_UPDATED,
+        handleConversationMuteUpdated
       );
       socket.off(SOCKET_EVENTS.RELATIONSHIP_UPDATED, handleRelationshipUpdated);
       socket.off(SOCKET_EVENTS.TYPING_START, handleTypingStart);
@@ -1079,7 +1153,8 @@ const ChatLayout = () => {
       if (shouldCountForRequest) {
         countedRequestMsgIdsRef.current.add(saved.id);
       }
-      const savedChars = countMessageChars(saved.content);
+      const savedChars =
+        saved.messageType === "voice" ? 0 : countMessageChars(saved.content);
 
       setMessages((prev) => {
         const current = prev[conversationId] ?? [];
@@ -1155,6 +1230,153 @@ const ChatLayout = () => {
     }
   };
 
+  const handleSendVoiceMessage = async (voice: VoiceDraftPayload) => {
+    if (!selectedChat || !currentUser) return;
+
+    if (selectedChat.type === "private") {
+      if (
+        selectedChat.relationshipStatus === "blocked" ||
+        selectedChat.requestStatus === "rejected"
+      ) {
+        setErrorBanner("This message request was declined.");
+        return;
+      }
+      if (isIncomingMessageRequest(selectedChat, currentUser.id)) {
+        setErrorBanner("Accept the message request before replying.");
+        return;
+      }
+      if (isOutgoingMessageRequest(selectedChat, currentUser.id)) {
+        const quota = getOutgoingRequestQuota(selectedChat);
+        if (quota.messagesRemaining <= 0) {
+          setErrorBanner(
+            `Message request limit reached: maximum ${MESSAGE_REQUEST_MAX_MESSAGES} messages allowed before acceptance.`
+          );
+          return;
+        }
+      }
+    }
+
+    notificationSounds.unlock();
+    const conversationId = selectedChat.id;
+    const replyToId = replyingTo?.id ?? undefined;
+    setReplyingTo(null);
+    const tempId = `temp-voice-${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const localUrl = URL.createObjectURL(voice.blob);
+
+    const optimisticMessage: Message = {
+      id: tempId,
+      conversationId,
+      senderId: currentUser.id,
+      replyToId: replyToId ?? null,
+      content: "Voice message",
+      messageType: "voice",
+      localAudioUrl: localUrl,
+      voice: {
+        id: tempId,
+        mimeType: voice.mimeType,
+        durationMs: voice.durationMs,
+        byteSize: voice.blob.size,
+        waveform: voice.waveform,
+        url: "",
+      },
+      status: "sending",
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+
+    setMessages((prev) => ({
+      ...prev,
+      [conversationId]: [...(prev[conversationId] ?? []), optimisticMessage],
+    }));
+
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === conversationId
+          ? {
+              ...chat,
+              lastMessage: "Voice message",
+              lastMessageAt: now,
+              unreadCount: 0,
+            }
+          : chat
+      )
+    );
+
+    try {
+      const saved = await sendVoiceMessage(conversationId, {
+        blob: voice.blob,
+        mimeType: voice.mimeType,
+        durationMs: voice.durationMs,
+        waveform: voice.waveform,
+        replyToId,
+      });
+
+      notificationSounds.playOutgoing(saved.id);
+      const shouldCountForRequest = !countedRequestMsgIdsRef.current.has(
+        saved.id
+      );
+      if (shouldCountForRequest) {
+        countedRequestMsgIdsRef.current.add(saved.id);
+      }
+
+      setMessages((prev) => {
+        const current = prev[conversationId] ?? [];
+        const withoutTemp = current.filter((m) => m.id !== tempId);
+        return {
+          ...prev,
+          [conversationId]: upsertMessageList(withoutTemp, saved),
+        };
+      });
+
+      if (shouldCountForRequest) {
+        setChats((prev) =>
+          prev.map((chat) => {
+            if (
+              chat.id !== conversationId ||
+              chat.type !== "private" ||
+              chat.requestStatus !== "pending"
+            ) {
+              return chat;
+            }
+            return {
+              ...chat,
+              requestMessageCount: (chat.requestMessageCount ?? 0) + 1,
+            };
+          })
+        );
+        setSelectedChat((prev) => {
+          if (
+            !prev ||
+            prev.id !== conversationId ||
+            prev.type !== "private" ||
+            prev.requestStatus !== "pending"
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            requestMessageCount: (prev.requestMessageCount ?? 0) + 1,
+          };
+        });
+      }
+    } catch (err) {
+      setMessages((prev) => ({
+        ...prev,
+        [conversationId]: (prev[conversationId] ?? []).filter(
+          (m) => m.id !== tempId
+        ),
+      }));
+      const msg =
+        err instanceof Error ? err.message : "Failed to send voice message";
+      setErrorBanner(msg);
+      throw err;
+    } finally {
+      URL.revokeObjectURL(localUrl);
+    }
+  };
+
   const handleEditMessage = async (messageId: string, content: string) => {
     const updated = await editMessage(messageId, content);
     setMessages((prev) => {
@@ -1202,6 +1424,18 @@ const ChatLayout = () => {
     );
     setSelectedChat((prev) =>
       prev && prev.id === conversationId ? { ...prev, pinned } : prev
+    );
+  };
+
+  const handleToggleMute = async (conversationId: string, muted: boolean) => {
+    await muteConversation(conversationId, muted);
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === conversationId ? { ...chat, muted } : chat
+      )
+    );
+    setSelectedChat((prev) =>
+      prev && prev.id === conversationId ? { ...prev, muted } : prev
     );
   };
 
@@ -1437,6 +1671,7 @@ const ChatLayout = () => {
             onLogout={handleLogout}
             isLoadingChats={isLoadingChats}
             onTogglePin={handleTogglePin}
+            onToggleMute={handleToggleMute}
             onMarkRead={handleMarkRead}
             onLeaveGroup={handleLeaveGroup}
             onDeleteGroup={handleDeleteGroup}
@@ -1469,9 +1704,11 @@ const ChatLayout = () => {
               onReplyMessage={setReplyingTo}
               onCancelReply={() => setReplyingTo(null)}
               onSendMessage={handleSendMessage}
+              onSendVoiceMessage={handleSendVoiceMessage}
               onEditMessage={handleEditMessage}
               onDeleteMessage={handleDeleteMessage}
               onTogglePin={handleTogglePin}
+              onToggleMute={handleToggleMute}
               onAcceptRequest={handleAcceptRequest}
               onRejectRequest={handleRejectRequest}
               onBlockUser={handleBlockUser}
@@ -1533,15 +1770,18 @@ const ChatLayout = () => {
           participants={participantsByConversation[selectedChat.id] ?? []}
           isLoadingMessages={loadingMessagesFor === selectedChat.id}
           onTogglePin={handleTogglePin}
+          onToggleMute={handleToggleMute}
           onGroupUpdated={(updated) => {
             setChats((prev) =>
               prev.map((c) =>
-                c.id === updated.id ? { ...c, ...updated, pinned: c.pinned } : c
+                c.id === updated.id
+                  ? { ...c, ...updated, pinned: c.pinned, muted: c.muted }
+                  : c
               )
             );
             setSelectedChat((prev) =>
               prev && prev.id === updated.id
-                ? { ...prev, ...updated, pinned: prev.pinned }
+                ? { ...prev, ...updated, pinned: prev.pinned, muted: prev.muted }
                 : prev
             );
           }}

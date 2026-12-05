@@ -37,15 +37,18 @@ import {
 } from "@/lib/webrtc/adaptiveQuality";
 import { switchCameraStreamAndTracks } from "@/lib/webrtc/cameraSwitch";
 import { ringtoneController } from "@/lib/webrtc/ringtone";
+import { resolveDirectRingtoneMode } from "@/lib/conversationMute";
 
 type UseWebRTCCallOptions = {
   currentUserId: string | null;
   onCallRecordFinalized?: (call: CallRecord) => void;
+  mutedConversationIds?: ReadonlySet<string>;
 };
 
 export function useWebRTCCall({
   currentUserId,
   onCallRecordFinalized,
+  mutedConversationIds,
 }: UseWebRTCCallOptions) {
   const [callState, setCallState] = useState<CallUiState>("idle");
   const [activeCall, setActiveCall] = useState<CallRecord | null>(null);
@@ -707,14 +710,14 @@ export function useWebRTCCall({
   }, []);
 
   useEffect(() => {
-    const mode =
-      callState === "calling" && (localStream !== null || activeCall !== null)
-        ? "outgoing"
-        : callState === "ringing"
-          ? "incoming"
-          : "none";
+    const mode = resolveDirectRingtoneMode({
+      callState,
+      hasLocalStreamOrCall: localStream !== null || activeCall !== null,
+      conversationId: activeCall?.conversationId,
+      mutedConversationIds,
+    });
     ringtoneController.setSourceState("direct", mode);
-  }, [activeCall, callState, localStream]);
+  }, [activeCall, callState, localStream, mutedConversationIds]);
 
   // Clean up on tab close / refresh / unmount
   useEffect(() => {
