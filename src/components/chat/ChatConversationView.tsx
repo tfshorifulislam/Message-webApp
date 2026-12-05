@@ -25,7 +25,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import ChatMessageList from "./ChatMessageList";
@@ -122,7 +121,7 @@ const ChatConversationView = ({
       : messages;
 
   return (
-    <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <section className="chat-wallpaper flex h-full min-w-0 flex-1 flex-col overflow-hidden">
       {/* Floating Top Conversation Header */}
       <div
         className={cn(

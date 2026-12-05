@@ -256,7 +256,7 @@ const ChatMessageList = ({
 
   if (isLoading) {
     return (
-      <div className="chat-canvas min-h-0 flex-1 overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <div
           className={cn(
             CHAT_CONTENT_CONTAINER_CLASS,
@@ -289,7 +289,7 @@ const ChatMessageList = ({
 
   if (messages.length === 0) {
     return (
-      <div className="chat-canvas flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
         <div className="flex size-16 items-center justify-center rounded-2xl bg-surface/90 shadow-sm ring-1 ring-border">
           <MessageCircle className="size-7 text-muted-foreground" />
         </div>
@@ -306,7 +306,7 @@ const ChatMessageList = ({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="custom-scrollbar chat-canvas h-full overflow-y-auto overscroll-contain"
+        className="custom-scrollbar h-full overflow-y-auto overscroll-contain"
       >
         <div
           className={cn(
