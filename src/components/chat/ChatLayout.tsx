@@ -1004,7 +1004,7 @@ const ChatLayout = () => {
         </div>
       )}
 
-      <div className="chat-canvas flex min-h-0 flex-1 overflow-hidden">
+      <div className="chat-wallpaper flex min-h-0 flex-1 overflow-hidden">
         {/* Floating Left Sidebar: full-width on mobile when no chat selected, hidden on mobile when chat is open */}
         <div
           className={`${

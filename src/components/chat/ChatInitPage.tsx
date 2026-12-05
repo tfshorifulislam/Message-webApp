@@ -5,7 +5,7 @@ import { SearchModal } from "@/types/chat";
 
 const ChatInitPage = ({ onNewChat }: SearchModal) => {
   return (
-    <main className="chat-canvas flex h-full w-full flex-col items-center justify-center px-6 text-center">
+    <main className="chat-wallpaper flex h-full w-full flex-col items-center justify-center px-6 text-center">
       <div className="flex max-w-md flex-col items-center">
         <div className="relative">
           <div className="absolute inset-0 -z-10 rounded-[2rem] bg-primary/25 blur-2xl" />
