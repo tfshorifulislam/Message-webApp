@@ -11,6 +11,7 @@ import {
   Flag,
   History,
   Info,
+  Lock,
   MoreVertical,
   Phone,
   PhoneIncoming,
@@ -104,6 +105,7 @@ const ChatConversationView = ({
   onDraftChange,
   wallpaperId = "default",
   onOpenConversationDetails,
+  onOpenSecurity,
   onStartCall,
   onJoinGroupCall,
   activeGroupCall = null,
@@ -379,6 +381,12 @@ const ChatConversationView = ({
                   <DropdownMenuItem onClick={onOpenConversationDetails}>
                     <Info className="size-4" />
                     Conversation details
+                  </DropdownMenuItem>
+                )}
+                {onOpenSecurity && (
+                  <DropdownMenuItem onClick={onOpenSecurity}>
+                    <Lock className="size-4 text-emerald-500" />
+                    Encryption & Safety Number
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem

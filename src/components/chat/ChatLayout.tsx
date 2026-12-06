@@ -15,7 +15,10 @@ import CreateGroupModal from "./CreateGroupModal";
 import ConversationDetailsSidebar from "./ConversationDetailsSidebar";
 import ForwardMessageModal from "./ForwardMessageModal";
 import PrivacySettingsModal from "./PrivacySettingsModal";
+import SecurityDevicesModal from "./SecurityDevicesModal";
 import StarredMessagesModal from "./StarredMessagesModal";
+import { E2eeManager, getE2eeManager } from "@/lib/e2ee/e2eeManager";
+import { encryptMediaBlob } from "@/lib/e2ee/mediaCrypto";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 import { notificationSounds } from "@/lib/audio/notificationSounds";
@@ -170,6 +173,8 @@ const ChatLayout = () => {
   const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
   const [starredModalOpen, setStarredModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const e2eeRef = useRef<E2eeManager | null>(null);
   const [draftsByConversation, setDraftsByConversation] = useState<
     Record<string, string>
   >(() => {
@@ -190,6 +195,64 @@ const ChatLayout = () => {
   const currentUserIdRef = useRef<string | null>(null);
   const chatsRef = useRef<Chat[]>([]);
   const countedRequestMsgIdsRef = useRef<Set<string>>(new Set());
+
+  const decryptMessageIfNeeded = useCallback(async (msg: Message): Promise<Message> => {
+    const manager = e2eeRef.current;
+    if (
+      !manager ||
+      !msg.isEncrypted ||
+      msg.deletedAt ||
+      !msg.encryptedEnvelopes ||
+      msg.encryptedEnvelopes.length === 0
+    ) {
+      return msg;
+    }
+
+    try {
+      const payload = await manager.decryptEnvelopes(
+        msg.senderId,
+        msg.senderDeviceId,
+        msg.encryptedEnvelopes,
+        msg.id
+      );
+      if (payload.kind === "text") {
+        return { ...msg, content: payload.text };
+      }
+      if (payload.kind === "media") {
+        return {
+          ...msg,
+          content: payload.caption || payload.media.fileName,
+          encryptedMedia: payload.media,
+        };
+      }
+      if (payload.kind === "sender_key_distribution") {
+        return { ...msg, content: "🔐 Encrypted group key updated" };
+      }
+      return msg;
+    } catch (err) {
+      return {
+        ...msg,
+        content: "🔒 Unable to decrypt message on this device",
+        decryptionError:
+          err instanceof Error ? err.message : "Decryption failed",
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !currentUser?.id) {
+      e2eeRef.current = null;
+      return;
+    }
+    const manager = getE2eeManager(currentUser.id);
+    e2eeRef.current = manager;
+    void manager
+      .ensureInitialized("Callink Web")
+      .then(() => manager.replenishPreKeysIfLow())
+      .catch((err) => {
+        console.warn("[E2EE] Initialization deferred:", err);
+      });
+  }, [authStatus, currentUser?.id]);
 
   const mutedConversationIds = useMemo(
     () => new Set(chats.filter((c) => c.muted).map((c) => c.id)),
@@ -369,12 +432,14 @@ const ChatLayout = () => {
     void connectWithToken();
 
     const handleNewMessage = (incoming: Message) => {
-      setMessages((prev) => {
-        const existing = prev[incoming.conversationId] ?? [];
-        return {
-          ...prev,
-          [incoming.conversationId]: upsertMessageList(existing, incoming),
-        };
+      void decryptMessageIfNeeded(incoming).then((decrypted) => {
+        setMessages((prev) => {
+          const existing = prev[decrypted.conversationId] ?? [];
+          return {
+            ...prev,
+            [decrypted.conversationId]: upsertMessageList(existing, decrypted),
+          };
+        });
       });
 
       const isCurrentChat =
@@ -694,6 +759,7 @@ const ChatLayout = () => {
     };
 
     const handleGroupMemberRemoved = (payload: GroupMemberRemovedPayload) => {
+      void e2eeRef.current?.rotateGroupSenderKey(payload.conversationId);
       const removedSelf = payload.userId === currentUserIdRef.current;
       if (removedSelf || payload.groupDeleted) {
         setChats((prev) =>
@@ -986,6 +1052,17 @@ const ChatLayout = () => {
       );
     };
 
+    const handleDeviceRevoked = (payload: {
+      userId: string;
+      deviceId: number;
+    }) => {
+      void e2eeRef.current?.handleDeviceRevoked(
+        payload.userId,
+        payload.deviceId
+      );
+    };
+
+    socket.on("e2ee:device_revoked", handleDeviceRevoked);
     socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -1027,6 +1104,7 @@ const ChatLayout = () => {
 
     return () => {
       cancelled = true;
+      socket.off("e2ee:device_revoked", handleDeviceRevoked);
       socket.off("connect", handleConnect);
       socket.off("connect_error", handleConnectError);
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -1110,9 +1188,12 @@ const ChatLayout = () => {
         countedRequestMsgIdsRef.current.add(item.id);
       }
 
+      const decryptedItems = await Promise.all(
+        items.map((item) => decryptMessageIfNeeded(item))
+      );
       setMessages((prev) => ({
         ...prev,
-        [chat.id]: items,
+        [chat.id]: decryptedItems,
       }));
 
       setMessagePagination((prev) => ({
@@ -1284,6 +1365,7 @@ const ChatLayout = () => {
       replyToId: replyToId ?? null,
       content: trimmed,
       messageType: "text",
+      isEncrypted: true,
       status: "sending",
       createdAt: now,
       updatedAt: now,
@@ -1368,24 +1450,78 @@ const ChatLayout = () => {
       setErrorBanner(message);
     };
 
-    const socket = getSocket();
-    if (socket.connected) {
-      emitMessageSend({ conversationId, content: trimmed, replyToId }, (ack) => {
-        if (ack.ok && ack.data) {
-          reconcileSentMessage(ack.data);
-        } else {
-          removeTempOnError(ack.error || "Failed to send message");
+    const sendEncryptedPayload = async () => {
+      const manager = e2eeRef.current;
+      if (!manager) {
+        throw new Error("End-to-end encryption is not initialized yet.");
+      }
+
+      const payloadObj = {
+        kind: "text" as const,
+        text: trimmed,
+        replyToId: replyToId ?? null,
+        sentAt: now,
+      };
+
+      let senderDeviceId: number;
+      let envelopes: import("@/types/chat").EncryptedEnvelope[];
+
+      if (selectedChat.type === "private") {
+        const peerId = selectedChat.participant?.id;
+        if (!peerId) {
+          throw new Error("Missing recipient for encrypted conversation.");
         }
+        const enc = await manager.encryptPairwisePayload([peerId], payloadObj);
+        senderDeviceId = enc.senderDeviceId;
+        envelopes = enc.envelopes;
+      } else {
+        let participants = participantsByConversation[conversationId];
+        if (!participants || participants.length === 0) {
+          participants = await getConversationParticipants(conversationId);
+          setParticipantsByConversation((prev) => ({
+            ...prev,
+            [conversationId]: participants,
+          }));
+        }
+        const memberIds = participants
+          .map((p) => p.id)
+          .filter((id) => id !== currentUser.id);
+        const enc = await manager.encryptGroupPayload(
+          conversationId,
+          memberIds,
+          payloadObj
+        );
+        senderDeviceId = enc.senderDeviceId;
+        envelopes = enc.envelopes;
+        if (enc.distributionEnvelopes && enc.distributionEnvelopes.length > 0) {
+          await sendMessage(conversationId, {
+            content: "[Encrypted group key]",
+            messageType: "text",
+            isEncrypted: true,
+            encryptionVersion: 1,
+            senderDeviceId,
+            encryptedEnvelopes: enc.distributionEnvelopes,
+          });
+        }
+      }
+
+      const saved = await sendMessage(conversationId, {
+        content: "[Encrypted message]",
+        messageType: "text",
+        replyToId,
+        isEncrypted: true,
+        encryptionVersion: 1,
+        senderDeviceId,
+        encryptedEnvelopes: envelopes,
       });
-    } else {
-      void sendMessage(conversationId, { content: trimmed, replyToId })
-        .then(reconcileSentMessage)
-        .catch((err) => {
-          removeTempOnError(
-            err instanceof Error ? err.message : "Failed to send message"
-          );
-        });
-    }
+      reconcileSentMessage({ ...saved, content: trimmed });
+    };
+
+    void sendEncryptedPayload().catch((err) => {
+      removeTempOnError(
+        err instanceof Error ? err.message : "Failed to encrypt & send message"
+      );
+    });
   };
 
   const handleSendVoiceMessage = async (voice: VoiceDraftPayload) => {
@@ -1536,7 +1672,47 @@ const ChatLayout = () => {
   };
 
   const handleEditMessage = async (messageId: string, content: string) => {
-    const updated = await editMessage(messageId, content);
+    const manager = e2eeRef.current;
+    const convId = selectedChat?.id;
+    let updated: Message;
+
+    if (manager && convId && selectedChat) {
+      const payloadObj = {
+        kind: "text" as const,
+        text: content,
+        sentAt: new Date().toISOString(),
+      };
+      if (selectedChat.type === "private" && selectedChat.participant?.id) {
+        const enc = await manager.encryptPairwisePayload(
+          [selectedChat.participant.id],
+          payloadObj
+        );
+        updated = await editMessage(messageId, "[Encrypted message]", {
+          isEncrypted: true,
+          encryptionVersion: 1,
+          senderDeviceId: enc.senderDeviceId,
+          encryptedEnvelopes: enc.envelopes,
+        });
+      } else {
+        const memberIds = (participantsByConversation[convId] ?? [])
+          .map((p) => p.id)
+          .filter((id) => id !== currentUser?.id);
+        const enc = await manager.encryptGroupPayload(
+          convId,
+          memberIds,
+          payloadObj
+        );
+        updated = await editMessage(messageId, "[Encrypted message]", {
+          isEncrypted: true,
+          encryptionVersion: 1,
+          senderDeviceId: enc.senderDeviceId,
+          encryptedEnvelopes: enc.envelopes,
+        });
+      }
+      updated = { ...updated, content };
+    } else {
+      updated = await editMessage(messageId, content);
+    }
     setMessages((prev) => {
       const list = prev[updated.conversationId] ?? [];
       return {
@@ -1664,27 +1840,97 @@ const ChatLayout = () => {
     draft: AttachmentDraftPayload,
     onProgress?: (percent: number) => void
   ) => {
-    if (!selectedChat) return;
+    if (!selectedChat || !currentUser) return;
     const convId = selectedChat.id;
     const replyToId = replyingTo?.id;
     setReplyingTo(null);
 
-    const created = await sendAttachmentMessage(
+    const manager = e2eeRef.current;
+    if (!manager) {
+      throw new Error("End-to-end encryption is not initialized yet.");
+    }
+
+    // Encrypt file locally with AES-256-GCM before uploading
+    const encryptedMedia = await encryptMediaBlob(draft.file);
+    const uploaded = await sendAttachmentMessage(
       convId,
-      { ...draft, replyToId },
+      {
+        file: encryptedMedia.encryptedBlob,
+        fileName: "encrypted.bin",
+        mimeType: "application/octet-stream",
+        replyToId,
+      },
       onProgress
     );
+
+    const mediaDescriptor = {
+      keyBase64: encryptedMedia.keyBase64,
+      ivBase64: encryptedMedia.ivBase64,
+      sha256Base64: encryptedMedia.sha256Base64,
+      fileName: draft.fileName,
+      mimeType: draft.mimeType,
+      byteSize: draft.file.size,
+    };
+
+    const mediaPayload = {
+      kind: "media" as const,
+      caption: draft.fileName,
+      media: mediaDescriptor,
+      sentAt: new Date().toISOString(),
+    };
+
+    if (selectedChat.type === "private" && selectedChat.participant?.id) {
+      const enc = await manager.encryptPairwisePayload(
+        [selectedChat.participant.id],
+        mediaPayload
+      );
+      await sendMessage(convId, {
+        content: "[Encrypted attachment]",
+        messageType: "text",
+        replyToId: uploaded.id,
+        isEncrypted: true,
+        encryptionVersion: 1,
+        senderDeviceId: enc.senderDeviceId,
+        encryptedEnvelopes: enc.envelopes,
+      });
+    } else {
+      const memberIds = (participantsByConversation[convId] ?? [])
+        .map((p) => p.id)
+        .filter((id) => id !== currentUser.id);
+      const enc = await manager.encryptGroupPayload(
+        convId,
+        memberIds,
+        mediaPayload
+      );
+      await sendMessage(convId, {
+        content: "[Encrypted attachment]",
+        messageType: "text",
+        replyToId: uploaded.id,
+        isEncrypted: true,
+        encryptionVersion: 1,
+        senderDeviceId: enc.senderDeviceId,
+        encryptedEnvelopes: enc.envelopes,
+      });
+    }
+
+    const hydrated: Message = {
+      ...uploaded,
+      content: draft.fileName,
+      isEncrypted: true,
+      encryptedMedia: mediaDescriptor,
+    };
+
     setMessages((prev) => ({
       ...prev,
-      [convId]: upsertMessageList(prev[convId] ?? [], created),
+      [convId]: upsertMessageList(prev[convId] ?? [], hydrated),
     }));
     setChats((prev) =>
       prev.map((c) =>
         c.id === convId
           ? {
               ...c,
-              lastMessage: created.content,
-              lastMessageAt: created.createdAt,
+              lastMessage: `🔒 ${draft.fileName}`,
+              lastMessageAt: hydrated.createdAt,
             }
           : c
       )
@@ -2015,6 +2261,7 @@ const ChatLayout = () => {
             onDeleteConversation={handleDeleteConversation}
             onOpenStarredMessages={() => setStarredModalOpen(true)}
             onOpenSettings={() => setSettingsModalOpen(true)}
+            onOpenSecurity={() => setSecurityModalOpen(true)}
             draftsByConversation={draftsByConversation}
             onError={setErrorBanner}
           />
@@ -2066,6 +2313,7 @@ const ChatLayout = () => {
               onDraftChange={(val) => handleDraftChange(selectedChat.id, val)}
               wallpaperId={wallpaperId}
               onOpenConversationDetails={() => setConversationDetailsOpen(true)}
+              onOpenSecurity={() => setSecurityModalOpen(true)}
               onStartCall={handleStartCall}
               onJoinGroupCall={(callId) => void groupCall.joinGroupCall({ callId })}
               activeGroupCall={
@@ -2225,6 +2473,21 @@ const ChatLayout = () => {
         wallpaperId={wallpaperId}
         onChangeWallpaper={handleChangeWallpaper}
         onUpdateSettings={handleUpdateSettings}
+      />
+
+      <SecurityDevicesModal
+        open={securityModalOpen}
+        onOpenChange={setSecurityModalOpen}
+        e2ee={e2eeRef.current}
+        peerUser={
+          selectedChat?.type === "private" && selectedChat.participant
+            ? {
+                id: selectedChat.participant.id,
+                name: selectedChat.participant.name,
+                username: selectedChat.participant.username,
+              }
+            : null
+        }
       />
 
       {/* Group Audio/Video Call Overlay */}

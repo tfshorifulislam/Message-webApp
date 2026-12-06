@@ -9,6 +9,7 @@ import {
   Contact,
   Copy,
   LogOut,
+  Lock,
   Menu,
   Moon,
   Settings,
@@ -82,6 +83,7 @@ const ChatRightPannel = ({
   onDeleteConversation,
   onOpenStarredMessages,
   onOpenSettings,
+  onOpenSecurity,
   draftsByConversation,
   onError,
 }: RightPannelProps) => {
@@ -374,6 +376,12 @@ const ChatRightPannel = ({
                 <Settings className="size-4" />
                 Privacy & Settings
               </DropdownMenuItem>
+              {onOpenSecurity && (
+                <DropdownMenuItem onClick={onOpenSecurity}>
+                  <Lock className="size-4 text-emerald-500" />
+                  Encryption & Devices
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={toggleTheme}>
                 {resolvedTheme === "dark" ? (
                   <Sun className="size-4" />

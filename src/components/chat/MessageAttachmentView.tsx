@@ -1,15 +1,24 @@
 "use client";
 
-import { useState } from "react";
-import { Download, FileText, Film, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Download, FileText, Film, Loader2, Lock, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { resolveAttachmentUrl } from "@/lib/api";
+import { decryptMediaArrayBuffer } from "@/lib/e2ee/mediaCrypto";
 import { formatAttachmentSize } from "@/lib/imageCompression";
 import type { MessageAttachmentMetadata } from "@/types/chat";
 import { cn } from "@/lib/utils";
 
 type MessageAttachmentViewProps = {
   attachment?: MessageAttachmentMetadata | null;
+  encryptedMedia?: {
+    keyBase64: string;
+    ivBase64: string;
+    sha256Base64: string;
+    fileName: string;
+    mimeType: string;
+    byteSize: number;
+  } | null;
   localPreviewUrl?: string;
   isImage?: boolean;
   isMine: boolean;
@@ -18,21 +27,86 @@ type MessageAttachmentViewProps = {
 
 export default function MessageAttachmentView({
   attachment,
+  encryptedMedia = null,
   localPreviewUrl,
   isImage = false,
   isMine,
   isSending = false,
 }: MessageAttachmentViewProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null);
+  const [decrypting, setDecrypting] = useState(false);
+  const [decryptError, setDecryptError] = useState<string | null>(null);
 
-  const srcUrl =
-    localPreviewUrl ||
-    (attachment?.url ? resolveAttachmentUrl(attachment.url) : "");
-  const mime = attachment?.mimeType || "";
+  const remoteUrl = attachment?.url ? resolveAttachmentUrl(attachment.url) : "";
+
+  useEffect(() => {
+    if (localPreviewUrl || !encryptedMedia || !remoteUrl) return;
+    let active = true;
+    let createdUrl: string | null = null;
+    setDecrypting(true);
+    setDecryptError(null);
+
+    void fetch(remoteUrl, { credentials: "include" })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        return res.arrayBuffer();
+      })
+      .then((cipherBuf) =>
+        decryptMediaArrayBuffer(
+          cipherBuf,
+          encryptedMedia.keyBase64,
+          encryptedMedia.ivBase64,
+          encryptedMedia.sha256Base64
+        )
+      )
+      .then((plainBuf) => {
+        if (!active) return;
+        const blob = new Blob([plainBuf], { type: encryptedMedia.mimeType });
+        createdUrl = URL.createObjectURL(blob);
+        setDecryptedUrl(createdUrl);
+      })
+      .catch((err) => {
+        if (active) {
+          setDecryptError(
+            err instanceof Error ? err.message : "Unable to decrypt attachment"
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDecrypting(false);
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [encryptedMedia, localPreviewUrl, remoteUrl]);
+
+  const srcUrl = localPreviewUrl || (encryptedMedia ? decryptedUrl || "" : remoteUrl);
+  const mime = encryptedMedia?.mimeType || attachment?.mimeType || "";
   const isImg = isImage || mime.startsWith("image/");
   const isVideo = mime.startsWith("video/");
-  const fileName = attachment?.fileName || "Attachment";
-  const byteSize = attachment?.byteSize ?? 0;
+  const fileName = encryptedMedia?.fileName || attachment?.fileName || "Attachment";
+  const byteSize = encryptedMedia?.byteSize ?? attachment?.byteSize ?? 0;
+
+  if (decrypting) {
+    return (
+      <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-surface-muted/40 px-3 py-2 text-xs text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+        <Lock className="size-3 text-emerald-500" />
+        <span>Decrypting attachment...</span>
+      </div>
+    );
+  }
+
+  if (decryptError) {
+    return (
+      <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        {decryptError}
+      </div>
+    );
+  }
 
   if (!srcUrl && !attachment) return null;
 

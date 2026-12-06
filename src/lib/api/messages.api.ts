@@ -148,13 +148,19 @@ export async function markConversationRead(
 
 export async function editMessage(
   messageId: string,
-  content: string
+  content: string,
+  e2ee?: {
+    isEncrypted?: boolean;
+    encryptionVersion?: number;
+    senderDeviceId?: number;
+    encryptedEnvelopes?: import("@/types/chat").EncryptedEnvelope[];
+  }
 ): Promise<Message> {
   const response = await apiRequest<DataResponse<Message>>(
     `/messages/${encodeURIComponent(messageId)}`,
     {
       method: "PATCH",
-      body: { content },
+      body: { content, ...e2ee },
     }
   );
   return response.data;

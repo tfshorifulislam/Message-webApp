@@ -10,6 +10,7 @@ import {
   CornerUpLeft,
   Forward,
   Loader2,
+  Lock,
   MessageCircle,
   Pencil,
   PhoneIncoming,
@@ -822,8 +823,12 @@ const ChatMessageList = ({
                     <div className="space-y-1.5">
                       <MessageAttachmentView
                         attachment={message.attachment}
+                        encryptedMedia={message.encryptedMedia}
                         localPreviewUrl={message.localPreviewUrl}
-                        isImage={message.messageType === "image"}
+                        isImage={
+                          message.messageType === "image" ||
+                          Boolean(message.encryptedMedia?.mimeType?.startsWith("image/"))
+                        }
                         isMine={isMine}
                         isSending={message.status === "sending"}
                       />
@@ -872,6 +877,12 @@ const ChatMessageList = ({
                         : "text-muted-foreground"
                     )}
                   >
+                    {message.isEncrypted && !isDeleted && (
+                      <Lock
+                        className="size-2.5 text-emerald-600 dark:text-emerald-400"
+                        aria-label="End-to-end encrypted"
+                      />
+                    )}
                     {message.isPinned && !isDeleted && (
                       <Pin className="size-2.5" aria-label="Pinned" />
                     )}

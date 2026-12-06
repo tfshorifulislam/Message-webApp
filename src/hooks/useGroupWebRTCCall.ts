@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ConnectionQuality,
   ConnectionState,
+  ExternalE2EEKeyProvider,
+  isE2EESupported,
   Room,
   RoomEvent,
   Track,
@@ -342,10 +344,27 @@ export function useGroupWebRTCCall({
 
       await disconnectRoom();
 
+      let e2eeOptions:
+        | { keyProvider: ExternalE2EEKeyProvider; worker: Worker }
+        | undefined;
+      if (typeof window !== "undefined" && isE2EESupported()) {
+        try {
+          const keyProvider = new ExternalE2EEKeyProvider();
+          const worker = new Worker(
+            new URL("livekit-client/e2ee-worker", import.meta.url)
+          );
+          await keyProvider.setKey(input.summary.callId);
+          e2eeOptions = { keyProvider, worker };
+        } catch {
+          e2eeOptions = undefined;
+        }
+      }
+
       const room = new Room({
         adaptiveStream: true,
         dynacast: true,
         stopLocalTrackOnUnpublish: true,
+        ...(e2eeOptions ? { e2ee: e2eeOptions } : {}),
         videoCaptureDefaults: {
           facingMode: "user",
           resolution: VideoPresets.h540.resolution,

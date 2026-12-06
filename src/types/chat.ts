@@ -109,6 +109,13 @@ export type MessageReactionSummary = {
   reactedByMe: boolean;
 };
 
+export type EncryptedEnvelope = {
+  recipientUserId: string;
+  recipientDeviceId: number;
+  type: number;
+  body: string;
+};
+
 export type Message = {
   id: string;
   conversationId: string;
@@ -116,6 +123,11 @@ export type Message = {
   replyToId: string | null;
   content: string;
   messageType: MessageContentType;
+  isEncrypted?: boolean;
+  encryptionVersion?: number | null;
+  senderDeviceId?: number | null;
+  encryptedEnvelopes?: EncryptedEnvelope[] | null;
+  decryptionError?: string | null;
   voice?: VoiceMessageMetadata | null;
   attachment?: MessageAttachmentMetadata | null;
   reactions?: MessageReactionSummary[];
@@ -128,6 +140,16 @@ export type Message = {
   expiresAt?: string | null;
   localAudioUrl?: string;
   localPreviewUrl?: string;
+  encryptedMedia?: {
+    keyBase64: string;
+    ivBase64: string;
+    sha256Base64: string;
+    fileName: string;
+    mimeType: string;
+    byteSize: number;
+    durationMs?: number;
+    waveform?: number[];
+  } | null;
   status: MessageStatus;
   createdAt: string;
   updatedAt: string;
@@ -158,6 +180,10 @@ export type SendMessageInput = {
   content: string;
   messageType?: MessageContentType;
   replyToId?: string;
+  isEncrypted?: boolean;
+  encryptionVersion?: number;
+  senderDeviceId?: number;
+  encryptedEnvelopes?: EncryptedEnvelope[];
 };
 
 export type CallType = "audio" | "video";
@@ -271,6 +297,7 @@ export type RightPannelProps = {
   onDeleteConversation: (conversationId: string) => Promise<void>;
   onOpenStarredMessages?: () => void;
   onOpenSettings?: () => void;
+  onOpenSecurity?: () => void;
   draftsByConversation?: Record<string, string>;
   onError: (message: string) => void;
 };
@@ -331,6 +358,7 @@ export type ChatConversationViewProps = {
   onDraftChange?: (value: string) => void;
   wallpaperId?: string;
   onOpenConversationDetails?: () => void;
+  onOpenSecurity?: () => void;
   onStartCall?: (callType: CallType) => void;
   onJoinGroupCall?: (callId: string) => void;
   activeGroupCall?: ActiveGroupCallSummary | null;
