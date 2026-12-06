@@ -295,6 +295,14 @@ export function useWebRTCCall({
       roomRef.current = room;
       const handleSync = () => syncFromRoom(room);
 
+      room.on(RoomEvent.Connected, () => {
+        setPeerDisconnected(false);
+        setCallState("connected");
+        startDurationTimer();
+        emitCallConnected(input.call.id);
+        handleSync();
+      });
+
       room.on(RoomEvent.ParticipantConnected, handleSync);
       room.on(RoomEvent.ParticipantDisconnected, () => {
         setPeerDisconnected(true);
@@ -340,7 +348,23 @@ export function useWebRTCCall({
 
       await room.connect(cleanUrl, cleanToken);
 
-      await room.localParticipant.setMicrophoneEnabled(!isMutedRef.current);
+      setPeerDisconnected(false);
+      setCallState("connected");
+      startDurationTimer();
+      emitCallConnected(input.call.id);
+      syncFromRoom(room);
+
+      // Publish microphone & camera without blocking the "Connected" transition
+      try {
+        await room.localParticipant.setMicrophoneEnabled(!isMutedRef.current);
+      } catch (micErr) {
+        setIsMuted(true);
+        setCallError(
+          micErr instanceof Error
+            ? `Microphone unavailable (${micErr.message}).`
+            : "Microphone permission denied."
+        );
+      }
 
       if (input.call.callType === "video" && !isCameraOffRef.current) {
         try {
@@ -358,10 +382,6 @@ export function useWebRTCCall({
         setIsCameraOff(input.call.callType !== "video" || isCameraOffRef.current);
       }
 
-      setPeerDisconnected(false);
-      setCallState("connected");
-      startDurationTimer();
-      emitCallConnected(input.call.id);
       syncFromRoom(room);
     },
     [
@@ -652,6 +672,8 @@ export function useWebRTCCall({
       }
       setCallError(null);
       setEndReason(null);
+      setIsMuted(false);
+      setIsCameraOff(payload.call.callType !== "video");
       setIsRecipientRinging(true);
       setActiveCall(payload.call);
       setRemotePeer(payload.caller);
