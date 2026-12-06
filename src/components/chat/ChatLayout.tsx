@@ -1305,8 +1305,14 @@ const ChatLayout = () => {
     if (!targetUsername) return;
     handledDeepLinkRef.current = true;
     void getUserByUsername(targetUsername)
-      .then((user) => handleSelectUser(user))
-      .catch(() => {});
+      .then((user) => {
+        if (currentUser?.id && user.id === currentUser.id) return;
+        return handleSelectUser(user);
+      })
+      .catch(() => {})
+      .finally(() => {
+        window.history.replaceState(null, "", "/");
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authStatus]);
 

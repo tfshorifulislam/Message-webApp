@@ -77,6 +77,7 @@ import {
 } from "@/lib/api";
 import { formatAttachmentSize } from "@/lib/imageCompression";
 import { ChatSearch } from "./ChatSearch";
+import UserStatusHistory from "@/components/status/UserStatusHistory";
 import type {
   CallType,
   Chat,
@@ -1173,6 +1174,15 @@ const ConversationDetailsSidebar = ({
                   )}
                 </div>
               </section>
+            )}
+
+            {/* Status history (1:1 contacts) */}
+            {!isGroup && chat.participant && (
+              <UserStatusHistory
+                userId={chat.participant.id}
+                isOwnProfile={false}
+                active={open}
+              />
             )}
 
             {/* Shared media */}

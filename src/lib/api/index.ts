@@ -72,3 +72,11 @@ export {
   getConversationCalls,
   getIceServers,
 } from "./calls.api";
+export {
+  createImageStatus,
+  createTextStatus,
+  deleteStatus,
+  getMyStatuses,
+  getPublicStatuses,
+  resolveStatusImageUrl,
+} from "./statuses.api";

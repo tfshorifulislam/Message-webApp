@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeft,
   Bell,
   BellOff,
   Check,
+  CircleDot,
   Contact,
   Copy,
   LogOut,
@@ -54,6 +56,7 @@ import { isIncomingMessageRequest } from "@/lib/messageRequest";
 import ChatConversationList from "./ChatConversationList";
 import { ChatSearch } from "./ChatSearch";
 import { ThemeToggle } from "./ThemeToggle";
+import UserStatusHistory from "@/components/status/UserStatusHistory";
 import type { Chat, RightPannelProps } from "@/types/chat";
 import { cn } from "@/lib/utils";
 
@@ -364,6 +367,12 @@ const ChatRightPannel = ({
                 <Contact className="size-4" />
                 Contacts
               </DropdownMenuItem>
+              <DropdownMenuItem>
+                <Link href="/status" className="flex w-full items-center gap-2">
+                  <CircleDot className="size-4 text-primary" />
+                  Status
+                </Link>
+              </DropdownMenuItem>
               {onOpenStarredMessages && (
                 <DropdownMenuItem onClick={onOpenStarredMessages}>
                   <Star className="size-4" />
@@ -418,6 +427,15 @@ const ChatRightPannel = ({
             inputRef={searchInputRef}
             className="w-auto min-w-0 flex-1"
           />
+
+          <Link
+            href="/status"
+            aria-label="Status feed"
+            title="Status"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+          >
+            <CircleDot className="size-[18px]" />
+          </Link>
         </div>
 
         {/* WhatsApp-Inspired Filter Pills */}
@@ -701,6 +719,12 @@ const ChatRightPannel = ({
                 )}
               </Button>
             </div>
+
+            <UserStatusHistory
+              userId={currentUser.id}
+              isOwnProfile
+              active={profileOpen}
+            />
 
             <button
               type="button"

@@ -430,3 +430,37 @@ export type ChatSearchProps = {
 export type SearchModal = {
   onNewChat: () => void;
 };
+
+export type StatusType = "text" | "image";
+
+export type StatusAuthor = {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl: string | null;
+};
+
+export type StatusItem = {
+  id: string;
+  userId: string;
+  type: StatusType;
+  textContent: string | null;
+  backgroundColor: string | null;
+  imageUrl: string | null;
+  imageMimeType: string | null;
+  imageByteSize: number | null;
+  visibility: "public";
+  expiresAt: string;
+  createdAt: string;
+  author: StatusAuthor;
+};
+
+export type PaginatedStatuses = {
+  items: StatusItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+};
