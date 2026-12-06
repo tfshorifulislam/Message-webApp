@@ -148,6 +148,14 @@ const ChatRightPannel = ({
     [regularChats]
   );
 
+  const sortedUnreadChats = useMemo(() => {
+    return [...unreadChats].sort((a, b) => {
+      const timeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+      const timeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+      return (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA);
+    });
+  }, [unreadChats]);
+
   const groupChats = useMemo(
     () => regularChats.filter((chat) => chat.type === "group"),
     [regularChats]
@@ -397,12 +405,12 @@ const ChatRightPannel = ({
           </div>
 
           {/* Discord-style Unread Conversation Avatars */}
-          {unreadChats.length > 0 && (
+          {sortedUnreadChats.length > 0 && (
             <div
               aria-label="Unread conversations"
               className="no-scrollbar flex max-h-44 w-full shrink-0 flex-col items-center gap-2 overflow-y-auto py-0.5"
             >
-              {unreadChats.map((chat) => {
+              {sortedUnreadChats.map((chat) => {
                 const avatarSrc =
                   chat.avatar ?? chat.participant?.avatarUrl ?? undefined;
                 const isSelected = selectedChatId === chat.id;
