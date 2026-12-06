@@ -2455,6 +2455,8 @@ const ChatLayout = () => {
         callError={webRtcCall.callError}
         peerDisconnected={webRtcCall.peerDisconnected}
         isRecipientRinging={webRtcCall.isRecipientRinging}
+        audioOutputDevices={webRtcCall.audioOutputDevices}
+        activeAudioOutputId={webRtcCall.activeAudioOutputId}
         videoQuality={webRtcCall.videoQuality}
         onAccept={() => void webRtcCall.acceptIncomingCall()}
         onReject={webRtcCall.rejectIncomingCall}
@@ -2463,6 +2465,9 @@ const ChatLayout = () => {
         onToggleCamera={webRtcCall.toggleCamera}
         onSwitchCamera={() => void webRtcCall.switchCamera()}
         onToggleScreenShare={() => void webRtcCall.toggleScreenShare()}
+        onSelectAudioOutput={(deviceId) =>
+          void webRtcCall.selectAudioOutput(deviceId)
+        }
       />
 
       <ForwardMessageModal

@@ -41,6 +41,19 @@ import {
 import { ringtoneController } from "@/lib/webrtc/ringtone";
 import { resolveDirectRingtoneMode } from "@/lib/conversationMute";
 
+export type AudioOutputDevice = {
+  deviceId: string;
+  label: string;
+  kind: "speaker" | "earpiece" | "bluetooth" | "other";
+};
+
+function classifyAudioOutput(label: string): AudioOutputDevice["kind"] {
+  if (/bluetooth|airpods|buds|headset|wh-|wf-/i.test(label)) return "bluetooth";
+  if (/earpiece|handset|receiver|phone/i.test(label)) return "earpiece";
+  if (/speaker|built-in|default|communications/i.test(label)) return "speaker";
+  return "other";
+}
+
 type UseWebRTCCallOptions = {
   currentUserId: string | null;
   onCallRecordFinalized?: (call: CallRecord) => void;
@@ -84,6 +97,10 @@ export function useWebRTCCall({
   const [endReason, setEndReason] = useState<string | null>(null);
   const [peerDisconnected, setPeerDisconnected] = useState(false);
   const [isRecipientRinging, setIsRecipientRinging] = useState(false);
+  const [audioOutputDevices, setAudioOutputDevices] = useState<
+    AudioOutputDevice[]
+  >([]);
+  const [activeAudioOutputId, setActiveAudioOutputId] = useState<string>("");
   const [videoQuality, setVideoQuality] = useState<VideoQualityProfile>(() =>
     getProfileByLevel("very_good")
   );
@@ -144,6 +161,42 @@ export function useWebRTCCall({
         track.stop();
       }
       previewStreamRef.current = null;
+    }
+  }, []);
+
+  const refreshAudioOutputDevices = useCallback(async () => {
+    try {
+      const devices = await Room.getLocalDevices("audiooutput", false);
+      const mapped: AudioOutputDevice[] = devices
+        .filter((d) => Boolean(d.deviceId))
+        .map((d, idx) => {
+          const label = d.label?.trim() || `Audio output ${idx + 1}`;
+          return {
+            deviceId: d.deviceId,
+            label,
+            kind: classifyAudioOutput(label),
+          };
+        });
+      setAudioOutputDevices(mapped);
+      setActiveAudioOutputId((prev) => {
+        if (prev && mapped.some((d) => d.deviceId === prev)) return prev;
+        return mapped[0]?.deviceId ?? "";
+      });
+    } catch {
+      // Browser does not expose audiooutput enumeration (e.g. iOS Safari)
+    }
+  }, []);
+
+  const selectAudioOutput = useCallback(async (deviceId: string) => {
+    if (!deviceId) return;
+    setActiveAudioOutputId(deviceId);
+    const room = roomRef.current;
+    if (room) {
+      try {
+        await room.switchActiveDevice("audiooutput", deviceId);
+      } catch {
+        // Fallback handled via HTMLMediaElement.setSinkId in CallOverlay
+      }
     }
   }, []);
 
@@ -314,6 +367,9 @@ export function useWebRTCCall({
       room.on(RoomEvent.TrackUnmuted, handleSync);
       room.on(RoomEvent.LocalTrackPublished, handleSync);
       room.on(RoomEvent.LocalTrackUnpublished, handleSync);
+      room.on(RoomEvent.MediaDevicesChanged, () => {
+        void refreshAudioOutputDevices();
+      });
 
       room.on(
         RoomEvent.ConnectionQualityChanged,
@@ -383,10 +439,12 @@ export function useWebRTCCall({
       }
 
       syncFromRoom(room);
+      void refreshAudioOutputDevices();
     },
     [
       disconnectRoom,
       finishCallUi,
+      refreshAudioOutputDevices,
       startDurationTimer,
       stopPreviewStream,
       syncFromRoom,
@@ -614,8 +672,31 @@ export function useWebRTCCall({
           Track.Source.Camera
         );
         const videoTrack = camPub?.track;
+        let switched = false;
         if (videoTrack && videoTrack instanceof LocalVideoTrack) {
-          await videoTrack.restartTrack({ facingMode: nextFacing });
+          try {
+            await videoTrack.restartTrack({ facingMode: nextFacing });
+            switched = true;
+          } catch {
+            // Fall back to cycling videoinput devices (e.g. desktop multi-cam)
+          }
+        }
+        if (!switched) {
+          const videoDevices = await Room.getLocalDevices("videoinput", false);
+          if (videoDevices.length > 1) {
+            const currentId = videoTrack?.mediaStreamTrack?.getSettings?.().deviceId;
+            const currentIdx = videoDevices.findIndex(
+              (d) => d.deviceId === currentId
+            );
+            const nextDevice =
+              videoDevices[(currentIdx + 1) % videoDevices.length];
+            if (nextDevice?.deviceId) {
+              await room.switchActiveDevice("videoinput", nextDevice.deviceId);
+              switched = true;
+            }
+          }
+        }
+        if (switched) {
           setFacingMode(nextFacing);
           syncFromRoom(room);
         }
@@ -861,6 +942,8 @@ export function useWebRTCCall({
     endReason,
     peerDisconnected,
     isRecipientRinging,
+    audioOutputDevices,
+    activeAudioOutputId,
     videoQuality,
     clearCallError: () => setCallError(null),
     startCall,
@@ -871,5 +954,6 @@ export function useWebRTCCall({
     toggleCamera,
     switchCamera,
     toggleScreenShare,
+    selectAudioOutput,
   };
 }

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Bluetooth,
+  Check,
   Maximize2,
   Mic,
   MicOff,
@@ -9,20 +11,31 @@ import {
   MonitorUp,
   Phone,
   PhoneOff,
+  PictureInPicture2,
   RectangleHorizontal,
+  Smartphone,
   SwitchCamera,
   Video,
   VideoOff,
+  Volume2,
   Wifi,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { CallinkMark } from "@/components/brand/CallinkLogo";
 import type {
   CallParticipantProfile,
   CallRecord,
   CallUiState,
 } from "@/types/chat";
+import type { AudioOutputDevice } from "@/hooks/useWebRTCCall";
 import type { VideoQualityProfile } from "@/lib/webrtc/adaptiveQuality";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +54,8 @@ type CallOverlayProps = {
   callError?: string | null;
   peerDisconnected: boolean;
   isRecipientRinging?: boolean;
+  audioOutputDevices?: AudioOutputDevice[];
+  activeAudioOutputId?: string;
   videoQuality?: VideoQualityProfile;
   onAccept: () => void;
   onReject: () => void;
@@ -49,6 +64,7 @@ type CallOverlayProps = {
   onToggleCamera: () => void;
   onSwitchCamera: () => void;
   onToggleScreenShare?: () => void;
+  onSelectAudioOutput?: (deviceId: string) => void;
 };
 
 function formatDuration(totalSeconds: number): string {
@@ -120,6 +136,8 @@ const CallOverlay = ({
   callError = null,
   peerDisconnected,
   isRecipientRinging = false,
+  audioOutputDevices = [],
+  activeAudioOutputId = "",
   videoQuality,
   onAccept,
   onReject,
@@ -128,6 +146,7 @@ const CallOverlay = ({
   onToggleCamera,
   onSwitchCamera,
   onToggleScreenShare,
+  onSelectAudioOutput,
 }: CallOverlayProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const [fitMode, setFitMode] = useState<"auto" | "contain" | "cover">("auto");
@@ -154,6 +173,47 @@ const CallOverlay = ({
       remoteAudioRef.current.srcObject = remoteStream;
     }
   }, [localStream, remoteStream, callState, isExpanded, swapStreams]);
+
+  useEffect(() => {
+    const audioEl = remoteAudioRef.current as
+      | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    if (!audioEl || !activeAudioOutputId || typeof audioEl.setSinkId !== "function") {
+      return;
+    }
+    void audioEl.setSinkId(activeAudioOutputId).catch(() => {});
+  }, [activeAudioOutputId, callState, isExpanded]);
+
+  const handleToggleBrowserPip = async () => {
+    const videoEl = remoteVideoRef.current;
+    if (
+      !videoEl ||
+      typeof document === "undefined" ||
+      !document.pictureInPictureEnabled
+    ) {
+      setIsExpanded(false);
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement === videoEl) {
+        await document.exitPictureInPicture();
+      } else {
+        await videoEl.requestPictureInPicture();
+      }
+    } catch {
+      setIsExpanded(false);
+    }
+  };
+
+  const activeOutput = audioOutputDevices.find(
+    (d) => d.deviceId === activeAudioOutputId
+  );
+  const OutputIcon =
+    activeOutput?.kind === "bluetooth"
+      ? Bluetooth
+      : activeOutput?.kind === "earpiece"
+        ? Smartphone
+        : Volume2;
 
   if (callState === "idle") {
     return null;
@@ -256,6 +316,27 @@ const CallOverlay = ({
                 <Mic className="size-3.5" />
               )}
             </Button>
+            {isVideo && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "size-8 cursor-pointer rounded-full",
+                  isCameraOff
+                    ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                    : "text-white hover:bg-white/10"
+                )}
+                onClick={onToggleCamera}
+                aria-label={isCameraOff ? "Camera on" : "Camera off"}
+              >
+                {isCameraOff ? (
+                  <VideoOff className="size-3.5" />
+                ) : (
+                  <Video className="size-3.5" />
+                )}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -373,6 +454,19 @@ const CallOverlay = ({
                 title={`Aspect fit: ${fitMode}`}
               >
                 <RectangleHorizontal className="size-4" />
+              </Button>
+            )}
+            {isVideo && isLive && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 cursor-pointer rounded-full border border-white/10 bg-black/40 text-white/80 backdrop-blur-md hover:bg-white/15 hover:text-white"
+                onClick={() => void handleToggleBrowserPip()}
+                aria-label="Picture in Picture"
+                title="Picture-in-Picture"
+              >
+                <PictureInPicture2 className="size-4" />
               </Button>
             )}
             {isLive && (
@@ -617,6 +711,66 @@ const CallOverlay = ({
                     </ControlButton>
                   )}
                 </>
+              )}
+
+              {audioOutputDevices.length > 0 && onSelectAudioOutput && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <div className="flex flex-col items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-12 cursor-pointer rounded-full bg-white/12 text-white transition-all hover:scale-105 hover:bg-white/20 sm:size-13"
+                          aria-label="Audio output"
+                          title={activeOutput?.label || "Audio output"}
+                        >
+                          <OutputIcon className="size-5" />
+                        </Button>
+                        <span className="text-[11px] font-medium text-white/65">
+                          {activeOutput?.kind === "bluetooth"
+                            ? "Bluetooth"
+                            : activeOutput?.kind === "earpiece"
+                              ? "Earpiece"
+                              : "Speaker"}
+                        </span>
+                      </div>
+                    }
+                  />
+                  <DropdownMenuContent
+                    side="top"
+                    align="center"
+                    sideOffset={8}
+                    className="min-w-52"
+                  >
+                    <DropdownMenuLabel>Audio Output</DropdownMenuLabel>
+                    {audioOutputDevices.map((device) => {
+                      const DeviceIcon =
+                        device.kind === "bluetooth"
+                          ? Bluetooth
+                          : device.kind === "earpiece"
+                            ? Smartphone
+                            : Volume2;
+                      const isSelected =
+                        device.deviceId === activeAudioOutputId;
+                      return (
+                        <DropdownMenuItem
+                          key={device.deviceId}
+                          onClick={() => onSelectAudioOutput(device.deviceId)}
+                        >
+                          <DeviceIcon className="size-4 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">
+                            {device.label}
+                          </span>
+                          {isSelected && (
+                            <Check className="size-4 shrink-0 text-primary" />
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
 
               <ControlButton label="End call" danger onClick={onEnd}>
