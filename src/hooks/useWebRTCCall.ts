@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getIceServers } from "@/lib/api";
+import { getActiveCall, getIceServers } from "@/lib/api";
 import {
   emitCallAccept,
   emitCallAnswer,
@@ -11,6 +11,7 @@ import {
   emitCallInitiate,
   emitCallOffer,
   emitCallReject,
+  emitCallRinging,
   getSocket,
   SOCKET_EVENTS,
   type CallIceCandidatePayload,
@@ -32,6 +33,7 @@ import {
   extractNetworkMetricsFromStats,
   getMaxSupportedProfileLevel,
   getProfileByLevel,
+  preferHighClarityVideoCodecs,
   type RawStatsSnapshot,
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
@@ -67,6 +69,7 @@ export function useWebRTCCall({
   const [callError, setCallError] = useState<string | null>(null);
   const [endReason, setEndReason] = useState<string | null>(null);
   const [peerDisconnected, setPeerDisconnected] = useState(false);
+  const [isRecipientRinging, setIsRecipientRinging] = useState(false);
   const [videoQuality, setVideoQuality] = useState<VideoQualityProfile>(() =>
     getProfileByLevel("very_good")
   );
@@ -179,6 +182,7 @@ export function useWebRTCCall({
       cleanupMediaAndPeer();
       setEndReason(reason);
       setCallState("ended");
+      setIsRecipientRinging(false);
       if (finalizedCall) {
         onCallRecordFinalizedRef.current?.(finalizedCall);
       }
@@ -201,7 +205,11 @@ export function useWebRTCCall({
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
           video:
             callType === "video"
               ? {
@@ -248,6 +256,10 @@ export function useWebRTCCall({
 
       for (const track of stream.getTracks()) {
         pc.addTrack(track, stream);
+      }
+
+      if (activeCallRef.current?.callType === "video") {
+        preferHighClarityVideoCodecs(pc);
       }
 
       if (qualityControllerRef.current) {
@@ -377,6 +389,7 @@ export function useWebRTCCall({
       ringtoneController.unlock();
       setCallError(null);
       setEndReason(null);
+      setIsRecipientRinging(false);
       setRemotePeer(peer);
       setCallState("calling");
 
@@ -566,9 +579,17 @@ export function useWebRTCCall({
       }
       setCallError(null);
       setEndReason(null);
+      setIsRecipientRinging(true);
       setActiveCall(payload.call);
       setRemotePeer(payload.caller);
       setCallState("ringing");
+      emitCallRinging(payload.call.id);
+    };
+
+    const handleRinging = (payload: { callId: string }) => {
+      if (activeCallRef.current?.id === payload.callId) {
+        setIsRecipientRinging(true);
+      }
     };
 
     const handleAccepted = async (payload: CallStateEventPayload) => {
@@ -637,7 +658,7 @@ export function useWebRTCCall({
 
     const handleRejected = (payload: CallStateEventPayload) => {
       if (activeCallRef.current?.id !== payload.callId) return;
-      finishCallUi("Call declined", payload.call);
+      finishCallUi("Declined", payload.call);
     };
 
     const handleCancelled = (payload: CallStateEventPayload) => {
@@ -657,10 +678,29 @@ export function useWebRTCCall({
 
     const handleEnded = (payload: CallStateEventPayload) => {
       if (activeCallRef.current?.id !== payload.callId) return;
-      finishCallUi(
-        payload.call.status === "failed" ? "Call failed" : "Call ended",
-        payload.call
-      );
+      const reasonLabel =
+        payload.reason === "no_answer" || payload.call.status === "missed"
+          ? "No answer"
+          : payload.call.status === "failed"
+            ? "Call failed"
+            : "Call ended";
+      finishCallUi(reasonLabel, payload.call);
+    };
+
+    const handleSocketReconnectSync = () => {
+      const currentCall = activeCallRef.current;
+      if (!currentCall || callStateRef.current === "idle") return;
+      void getActiveCall()
+        .then((serverCall) => {
+          if (!serverCall || serverCall.id !== currentCall.id) {
+            if (callStateRef.current === "calling" || callStateRef.current === "ringing") {
+              finishCallUi("No answer");
+            } else if (callStateRef.current !== "ended") {
+              finishCallUi("Call ended");
+            }
+          }
+        })
+        .catch(() => {});
     };
 
     const handleParticipantDisconnected = (
@@ -670,7 +710,9 @@ export function useWebRTCCall({
       setPeerDisconnected(true);
     };
 
+    socket.on("connect", handleSocketReconnectSync);
     socket.on(SOCKET_EVENTS.CALL_INCOMING, handleIncoming);
+    socket.on(SOCKET_EVENTS.CALL_RINGING, handleRinging);
     socket.on(SOCKET_EVENTS.CALL_ACCEPTED, handleAccepted);
     socket.on(SOCKET_EVENTS.CALL_OFFER, handleOffer);
     socket.on(SOCKET_EVENTS.CALL_ANSWER, handleAnswer);
@@ -685,7 +727,9 @@ export function useWebRTCCall({
     );
 
     return () => {
+      socket.off("connect", handleSocketReconnectSync);
       socket.off(SOCKET_EVENTS.CALL_INCOMING, handleIncoming);
+      socket.off(SOCKET_EVENTS.CALL_RINGING, handleRinging);
       socket.off(SOCKET_EVENTS.CALL_ACCEPTED, handleAccepted);
       socket.off(SOCKET_EVENTS.CALL_OFFER, handleOffer);
       socket.off(SOCKET_EVENTS.CALL_ANSWER, handleAnswer);
@@ -813,6 +857,7 @@ export function useWebRTCCall({
     callError,
     endReason,
     peerDisconnected,
+    isRecipientRinging,
     videoQuality,
     clearCallError: () => setCallError(null),
     startCall,

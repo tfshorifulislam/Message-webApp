@@ -23,7 +23,7 @@ export const VIDEO_QUALITY_PROFILES: ReadonlyArray<VideoQualityProfile> = [
     width: 1920,
     height: 1080,
     fps: 30,
-    maxBitrateBps: 2_500_000,
+    maxBitrateBps: 3_000_000,
     minAvailableBandwidthBps: 2_200_000,
   },
   {
@@ -32,8 +32,8 @@ export const VIDEO_QUALITY_PROFILES: ReadonlyArray<VideoQualityProfile> = [
     width: 1280,
     height: 720,
     fps: 30,
-    maxBitrateBps: 1_200_000,
-    minAvailableBandwidthBps: 1_000_000,
+    maxBitrateBps: 1_800_000,
+    minAvailableBandwidthBps: 1_200_000,
   },
   {
     level: "good",
@@ -41,8 +41,8 @@ export const VIDEO_QUALITY_PROFILES: ReadonlyArray<VideoQualityProfile> = [
     width: 854,
     height: 480,
     fps: 30,
-    maxBitrateBps: 600_000,
-    minAvailableBandwidthBps: 500_000,
+    maxBitrateBps: 900_000,
+    minAvailableBandwidthBps: 550_000,
   },
   {
     level: "medium",
@@ -50,8 +50,8 @@ export const VIDEO_QUALITY_PROFILES: ReadonlyArray<VideoQualityProfile> = [
     width: 640,
     height: 360,
     fps: 24,
-    maxBitrateBps: 350_000,
-    minAvailableBandwidthBps: 280_000,
+    maxBitrateBps: 500_000,
+    minAvailableBandwidthBps: 300_000,
   },
   {
     level: "weak",
@@ -59,8 +59,8 @@ export const VIDEO_QUALITY_PROFILES: ReadonlyArray<VideoQualityProfile> = [
     width: 320,
     height: 180,
     fps: 15,
-    maxBitrateBps: 150_000,
-    minAvailableBandwidthBps: 100_000,
+    maxBitrateBps: 220_000,
+    minAvailableBandwidthBps: 120_000,
   },
   {
     level: "critical",
@@ -247,37 +247,37 @@ export function evaluateTargetQualityLevel(
   let target: VideoQualityLevel = "excellent";
 
   if (
-    packetLossRate >= 0.12 ||
-    rttMs >= 600 ||
-    jitterMs >= 80 ||
-    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 100_000)
+    packetLossRate >= 0.14 ||
+    rttMs >= 650 ||
+    jitterMs >= 90 ||
+    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 120_000)
   ) {
     target = "critical";
   } else if (
-    packetLossRate >= 0.06 ||
-    rttMs >= 400 ||
-    jitterMs >= 50 ||
-    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 280_000)
+    packetLossRate >= 0.07 ||
+    rttMs >= 450 ||
+    jitterMs >= 65 ||
+    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 300_000)
   ) {
     target = "weak";
   } else if (
-    packetLossRate >= 0.03 ||
-    rttMs >= 260 ||
-    jitterMs >= 35 ||
-    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 500_000)
+    packetLossRate >= 0.04 ||
+    rttMs >= 320 ||
+    jitterMs >= 45 ||
+    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 550_000)
   ) {
     target = "medium";
   } else if (
-    packetLossRate >= 0.015 ||
-    rttMs >= 170 ||
-    jitterMs >= 25 ||
-    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 1_000_000)
+    packetLossRate >= 0.02 ||
+    rttMs >= 220 ||
+    jitterMs >= 30 ||
+    (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 1_200_000)
   ) {
     target = "good";
   } else if (
-    packetLossRate >= 0.005 ||
-    rttMs >= 100 ||
-    jitterMs >= 15 ||
+    packetLossRate >= 0.008 ||
+    rttMs >= 150 ||
+    jitterMs >= 20 ||
     (availableOutgoingBitrateBps !== null && availableOutgoingBitrateBps < 2_200_000)
   ) {
     target = "very_good";
@@ -296,8 +296,8 @@ export class AdaptiveQualityController {
   private lastDowngradeAtMs = 0;
 
   private readonly downgradeStreakRequired = 2;
-  private readonly upgradeStreakRequired = 4;
-  private readonly upgradeCooldownMs = 10_000;
+  private readonly upgradeStreakRequired = 3;
+  private readonly upgradeCooldownMs = 8_000;
 
   constructor(
     initialLevel: VideoQualityLevel = "very_good",
@@ -418,16 +418,8 @@ export async function applyAdaptiveProfileToPeerConnection(
 
   if (videoTrack) {
     videoTrack.enabled = !userCameraOff && !isAudioOnly;
-    if (!isAudioOnly && !userCameraOff) {
-      try {
-        await videoTrack.applyConstraints({
-          width: { ideal: profile.width, max: profile.width },
-          height: { ideal: profile.height, max: profile.height },
-          frameRate: { ideal: profile.fps, max: profile.fps },
-        });
-      } catch {
-        // Ignore constraint errors if camera rejects exact values
-      }
+    if ("contentHint" in videoTrack && !videoTrack.contentHint) {
+      videoTrack.contentHint = "motion";
     }
   }
 
@@ -437,6 +429,10 @@ export async function applyAdaptiveProfileToPeerConnection(
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}];
       }
+
+      // Prioritize sharp resolution over aggressive downscaling unless network is weak
+      params.degradationPreference =
+        profile.level === "weak" ? "balanced" : "maintain-resolution";
 
       const encoding = params.encodings[0] as RTCRtpEncodingParameters & {
         priority?: string;
@@ -450,12 +446,20 @@ export async function applyAdaptiveProfileToPeerConnection(
         encoding.active = !userCameraOff;
         encoding.maxBitrate = profile.maxBitrateBps;
         encoding.maxFramerate = profile.fps;
-        encoding.priority = "low";
-        encoding.networkPriority = "low";
+        encoding.priority = "medium";
+        encoding.networkPriority = "medium";
 
-        const trackWidth = videoTrack?.getSettings?.().width;
-        if (trackWidth && trackWidth > profile.width && profile.width > 0) {
-          encoding.scaleResolutionDownBy = Math.max(1, trackWidth / profile.width);
+        const settings = videoTrack?.getSettings?.();
+        const trackWidth = settings?.width;
+        const trackHeight = settings?.height;
+        // Handle both landscape (desktop) and portrait (mobile) orientations
+        const longEdge =
+          trackWidth && trackHeight ? Math.max(trackWidth, trackHeight) : trackWidth;
+        if (longEdge && longEdge > profile.width && profile.width > 0) {
+          encoding.scaleResolutionDownBy = Math.max(
+            1,
+            Number((longEdge / profile.width).toFixed(2))
+          );
         } else {
           encoding.scaleResolutionDownBy = 1;
         }
@@ -465,5 +469,46 @@ export async function applyAdaptiveProfileToPeerConnection(
     } catch {
       // Ignore setParameters failures on unsupported browsers
     }
+  }
+}
+
+/**
+ * Reorders video transceiver codec preferences to favor high-efficiency codecs
+ * (VP9, H264, AV1) over VP8 while keeping all supported codecs for fallback.
+ */
+export function preferHighClarityVideoCodecs(pc: RTCPeerConnection): void {
+  if (
+    typeof RTCRtpSender === "undefined" ||
+    typeof RTCRtpSender.getCapabilities !== "function" ||
+    typeof pc.getTransceivers !== "function"
+  ) {
+    return;
+  }
+
+  try {
+    const capabilities = RTCRtpSender.getCapabilities("video");
+    if (!capabilities?.codecs?.length) return;
+
+    const scoreCodec = (mimeType: string): number => {
+      const lower = mimeType.toLowerCase();
+      if (lower === "video/vp9") return 0;
+      if (lower === "video/h264") return 1;
+      if (lower === "video/av1") return 2;
+      if (lower === "video/vp8") return 3;
+      return 4;
+    };
+
+    const sortedCodecs = [...capabilities.codecs].sort(
+      (a, b) => scoreCodec(a.mimeType) - scoreCodec(b.mimeType)
+    );
+
+    for (const transceiver of pc.getTransceivers()) {
+      const kind = transceiver.sender?.track?.kind ?? transceiver.receiver?.track?.kind;
+      if (kind === "video" && typeof transceiver.setCodecPreferences === "function") {
+        transceiver.setCodecPreferences(sortedCodecs);
+      }
+    }
+  } catch {
+    // Ignore if browser restricts codec reordering
   }
 }

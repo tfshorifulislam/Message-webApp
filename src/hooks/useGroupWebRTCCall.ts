@@ -367,21 +367,21 @@ export function useGroupWebRTCCall({
         ...(e2eeOptions ? { e2ee: e2eeOptions } : {}),
         videoCaptureDefaults: {
           facingMode: "user",
-          resolution: VideoPresets.h540.resolution,
+          resolution: VideoPresets.h720.resolution,
         },
         publishDefaults: {
           simulcast: true,
           videoSimulcastLayers: [
             VideoPresets.h180,
             VideoPresets.h360,
-            VideoPresets.h540,
+            VideoPresets.h720,
           ],
           videoEncoding: {
-            maxBitrate: 900_000,
-            maxFramerate: 24,
+            maxBitrate: 1_800_000,
+            maxFramerate: 30,
           },
           audioPreset: {
-            maxBitrate: 32_000,
+            maxBitrate: 48_000,
           },
         },
       });

@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   MessageCircle,
+  MoreVertical,
   Pencil,
   PhoneIncoming,
   PhoneMissed,
@@ -19,7 +20,6 @@ import {
   Pin,
   PinOff,
   Reply,
-  SmilePlus,
   Star,
   Timer,
   Trash2,
@@ -27,6 +27,13 @@ import {
   X,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -125,9 +132,7 @@ const ChatMessageList = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [reactionPickerForId, setReactionPickerForId] = useState<string | null>(
-    null
-  );
+  const [openMenuForId, setOpenMenuForId] = useState<string | null>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -534,160 +539,181 @@ const ChatMessageList = ({
 
             const reactions = message.reactions ?? [];
             const isHighlighted = highlightedMessageId === message.id;
-            const renderActionButtons = () => (
-              <div className="relative flex shrink-0 items-center gap-0.5 self-center opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
-                {onToggleReaction && (
-                  <div className="relative">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                      onClick={() =>
-                        setReactionPickerForId((prev) =>
-                          prev === message.id ? null : message.id
-                        )
-                      }
-                      aria-label="React to message"
-                      title="React"
-                    >
-                      <SmilePlus className="size-3.5" />
-                    </Button>
-                    {reactionPickerForId === message.id && (
-                      <div
-                        className={cn(
-                          "absolute bottom-8 z-20 flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 shadow-lg",
-                          isMine ? "right-0" : "left-0"
-                        )}
-                      >
-                        {QUICK_REACTIONS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() => {
-                              setReactionPickerForId(null);
-                              void onToggleReaction(message.id, emoji);
-                            }}
-                            className="cursor-pointer rounded-full p-1 text-base leading-none transition-transform hover:scale-125"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {onReplyMessage && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                    onClick={() => onReplyMessage(message)}
-                    aria-label="Reply to message"
-                    title="Reply"
-                  >
-                    {isMine ? (
-                      <Reply className="size-3.5" />
-                    ) : (
-                      <CornerUpLeft className="size-3.5" />
-                    )}
-                  </Button>
-                )}
-                {onForwardMessage && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                    onClick={() => onForwardMessage(message)}
-                    aria-label="Forward message"
-                    title="Forward"
-                  >
-                    <Forward className="size-3.5" />
-                  </Button>
-                )}
-                {onToggleStarMessage && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className={cn(
-                      "size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 shadow-sm",
-                      message.isStarred
-                        ? "text-amber-500"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    onClick={() =>
-                      void onToggleStarMessage(message.id, !message.isStarred)
-                    }
-                    aria-label={message.isStarred ? "Unstar message" : "Star message"}
-                    title={message.isStarred ? "Unstar" : "Star"}
-                  >
-                    <Star
-                      className={cn(
-                        "size-3.5",
-                        message.isStarred && "fill-current"
-                      )}
-                    />
-                  </Button>
-                )}
-                {onTogglePinMessage && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className={cn(
-                      "size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 shadow-sm",
-                      message.isPinned
-                        ? "text-primary"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    onClick={() =>
-                      void onTogglePinMessage(message.id, !message.isPinned)
-                    }
-                    aria-label={message.isPinned ? "Unpin message" : "Pin message"}
-                    title={message.isPinned ? "Unpin" : "Pin"}
-                  >
-                    {message.isPinned ? (
-                      <PinOff className="size-3.5" />
-                    ) : (
-                      <Pin className="size-3.5" />
-                    )}
-                  </Button>
-                )}
-                {isMine &&
-                  message.messageType === "text" &&
-                  !message.attachment && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                      onClick={() => startEdit(message.id, message.content)}
-                      disabled={submittingId === message.id}
-                      aria-label="Edit message"
-                      title="Edit"
-                    >
-                      <Pencil className="size-3.5" />
-                    </Button>
-                  )}
-                {isMine && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-destructive"
-                    onClick={() => void handleDelete(message.id)}
-                    disabled={submittingId === message.id}
-                    aria-label="Delete message"
-                    title="Delete"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                )}
-              </div>
+            const canEdit =
+              isMine &&
+              message.messageType === "text" &&
+              !message.attachment;
+            const hasActions = Boolean(
+              onToggleReaction ||
+                onReplyMessage ||
+                onForwardMessage ||
+                onToggleStarMessage ||
+                onTogglePinMessage ||
+                isMine
             );
+            const hasPrimaryActions = Boolean(
+              onReplyMessage ||
+                onForwardMessage ||
+                onToggleStarMessage ||
+                onTogglePinMessage ||
+                canEdit
+            );
+            const isMenuOpen = openMenuForId === message.id;
+
+            const renderActionMenu = () => {
+              if (!hasActions) return null;
+
+              return (
+                <div
+                  className={cn(
+                    "relative flex shrink-0 items-center self-center transition-opacity focus-within:opacity-100",
+                    isMenuOpen
+                      ? "opacity-100"
+                      : "opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                  )}
+                >
+                  <DropdownMenu
+                    open={isMenuOpen}
+                    onOpenChange={(open) =>
+                      setOpenMenuForId(open ? message.id : null)
+                    }
+                  >
+                    <DropdownMenuTrigger
+                      aria-label="Message actions"
+                      title="More actions"
+                      className="flex size-7 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                    >
+                      <MoreVertical className="size-3.5" />
+                    </DropdownMenuTrigger>
+
+                    <DropdownMenuContent
+                      side="bottom"
+                      align={isMine ? "end" : "start"}
+                      sideOffset={6}
+                      className="min-w-44 max-w-[calc(100vw-2rem)]"
+                    >
+                      {onToggleReaction && (
+                        <>
+                          <div className="flex items-center justify-between gap-0.5 px-1.5 py-1">
+                            {QUICK_REACTIONS.map((emoji) => {
+                              const isReacted = reactions.some(
+                                (r) => r.emoji === emoji && r.reactedByMe
+                              );
+                              return (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  aria-label={`React with ${emoji}`}
+                                  onClick={() => {
+                                    setOpenMenuForId(null);
+                                    void onToggleReaction(message.id, emoji);
+                                  }}
+                                  className={cn(
+                                    "flex size-7 cursor-pointer items-center justify-center rounded-full text-base leading-none transition-transform hover:scale-120 hover:bg-muted",
+                                    isReacted && "bg-primary/15 ring-1 ring-primary/40"
+                                  )}
+                                >
+                                  {emoji}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {(hasPrimaryActions || isMine) && (
+                            <DropdownMenuSeparator />
+                          )}
+                        </>
+                      )}
+
+                      {onReplyMessage && (
+                        <DropdownMenuItem
+                          onClick={() => onReplyMessage(message)}
+                        >
+                          {isMine ? (
+                            <Reply className="size-4" />
+                          ) : (
+                            <CornerUpLeft className="size-4" />
+                          )}
+                          Reply
+                        </DropdownMenuItem>
+                      )}
+
+                      {onForwardMessage && (
+                        <DropdownMenuItem
+                          onClick={() => onForwardMessage(message)}
+                        >
+                          <Forward className="size-4" />
+                          Forward
+                        </DropdownMenuItem>
+                      )}
+
+                      {onToggleStarMessage && (
+                        <DropdownMenuItem
+                          onClick={() =>
+                            void onToggleStarMessage(
+                              message.id,
+                              !message.isStarred
+                            )
+                          }
+                        >
+                          <Star
+                            className={cn(
+                              "size-4",
+                              message.isStarred &&
+                                "fill-current text-amber-500"
+                            )}
+                          />
+                          {message.isStarred ? "Unstar" : "Star"}
+                        </DropdownMenuItem>
+                      )}
+
+                      {onTogglePinMessage && (
+                        <DropdownMenuItem
+                          onClick={() =>
+                            void onTogglePinMessage(
+                              message.id,
+                              !message.isPinned
+                            )
+                          }
+                        >
+                          {message.isPinned ? (
+                            <PinOff className="size-4" />
+                          ) : (
+                            <Pin className="size-4" />
+                          )}
+                          {message.isPinned ? "Unpin" : "Pin"}
+                        </DropdownMenuItem>
+                      )}
+
+                      {canEdit && (
+                        <DropdownMenuItem
+                          onClick={() =>
+                            startEdit(message.id, message.content)
+                          }
+                          disabled={submittingId === message.id}
+                        >
+                          <Pencil className="size-4" />
+                          Edit
+                        </DropdownMenuItem>
+                      )}
+
+                      {isMine && (
+                        <>
+                          {hasPrimaryActions && <DropdownMenuSeparator />}
+                          <DropdownMenuItem
+                            onClick={() => void handleDelete(message.id)}
+                            disabled={submittingId === message.id}
+                            className="text-destructive data-highlighted:bg-destructive/10"
+                          >
+                            <Trash2 className="size-4" />
+                            Delete
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              );
+            };
 
             return (
               <div
@@ -719,7 +745,7 @@ const ChatMessageList = ({
                   </div>
                 )}
 
-                {isMine && !isDeleted && !isEditing && renderActionButtons()}
+                {isMine && !isDeleted && !isEditing && renderActionMenu()}
 
                 <div
                   className={cn(
@@ -906,7 +932,7 @@ const ChatMessageList = ({
                   </div>
                 </div>
 
-                {!isMine && !isDeleted && !isEditing && renderActionButtons()}
+                {!isMine && !isDeleted && !isEditing && renderActionMenu()}
               </div>
             );
           })}

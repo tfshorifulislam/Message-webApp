@@ -55,3 +55,14 @@ export async function getConversationCalls(
     pagination: response.pagination,
   };
 }
+
+
+export async function getActiveCall(): Promise<CallRecord | null> {
+  const response = await apiRequest<{
+    success: boolean;
+    data: CallRecord | null;
+  }>("/calls/active", {
+    method: "GET",
+  });
+  return response.data;
+}

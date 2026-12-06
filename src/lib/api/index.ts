@@ -66,6 +66,7 @@ export {
   type UpdateGroupInput,
 } from "./groups.api";
 export {
+  getActiveCall,
   getActiveGroupCalls,
   getConversationCalls,
   getIceServers,

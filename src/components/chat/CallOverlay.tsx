@@ -40,6 +40,7 @@ type CallOverlayProps = {
   endReason: string | null;
   callError?: string | null;
   peerDisconnected: boolean;
+  isRecipientRinging?: boolean;
   videoQuality?: VideoQualityProfile;
   onAccept: () => void;
   onReject: () => void;
@@ -118,6 +119,7 @@ const CallOverlay = ({
   endReason,
   callError = null,
   peerDisconnected,
+  isRecipientRinging = false,
   videoQuality,
   onAccept,
   onReject,
@@ -162,7 +164,9 @@ const CallOverlay = ({
 
   const statusLabel =
     callState === "calling"
-      ? "Calling..."
+      ? isRecipientRinging
+        ? "Ringing..."
+        : "Calling..."
       : callState === "ringing"
         ? `Incoming ${isVideo ? "video" : "audio"} call`
         : callState === "connecting"
@@ -170,7 +174,9 @@ const CallOverlay = ({
           : callState === "connected"
             ? peerDisconnected
               ? "Reconnecting..."
-              : formatDuration(elapsedSeconds)
+              : elapsedSeconds > 0
+                ? `Connected · ${formatDuration(elapsedSeconds)}`
+                : "Connected"
             : endReason || "Call ended";
 
   const isLive = callState === "connected" || callState === "connecting";

@@ -52,6 +52,7 @@ export const SOCKET_EVENTS = {
   CALL_INITIATE: "call:initiate",
   CALL_INCOMING: "call:incoming",
   CALL_OUTGOING: "call:outgoing",
+  CALL_RINGING: "call:ringing",
   CALL_ACCEPT: "call:accept",
   CALL_ACCEPTED: "call:accepted",
   CALL_REJECT: "call:reject",
@@ -181,6 +182,7 @@ export type CallStateEventPayload = {
   cancelledBy?: string;
   endedBy?: string;
   receiverId?: string;
+  reason?: string;
 };
 
 export type CallSdpPayload = {
@@ -349,6 +351,13 @@ export function emitCallEnd(
 ): void {
   const socket = getSocket();
   socket.emit(SOCKET_EVENTS.CALL_END, { callId, reason }, ack);
+}
+
+export function emitCallRinging(callId: string): void {
+  const socket = getSocket();
+  if (socket.connected) {
+    socket.emit(SOCKET_EVENTS.CALL_RINGING, { callId });
+  }
 }
 
 export function emitCallOffer(

@@ -310,22 +310,22 @@ const ChatRightPannel = ({
 
   return (
     <>
-      <aside className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl bg-white text-sidebar-foreground ring-1 ring-black/[0.06] dark:bg-sidebar dark:ring-white/10 md:w-[350px] lg:w-[372px]">
+      <aside className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl bg-white text-sidebar-foreground shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] dark:bg-sidebar dark:shadow-none dark:ring-white/10 md:w-[350px] lg:w-[372px]">
         {/* Header: Hamburger button | Search bar */}
-        <div className="flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-3">
+        <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-2.5">
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                  className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
                   aria-label="Open menu"
                   title="Menu"
                 />
               }
             >
-              <Menu className="size-5" />
+              <Menu className="size-[18px]" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" sideOffset={6} className="w-60">
               <DropdownMenuLabel className="p-0 text-sm font-normal normal-case tracking-normal text-foreground">
@@ -414,14 +414,14 @@ const ChatRightPannel = ({
           <ChatSearch
             value={searchQuery}
             onChange={onSearchChange}
-            placeholder="Search"
+            placeholder="Search or start a new chat"
             inputRef={searchInputRef}
-            className="h-10 w-auto min-w-0 flex-1 rounded-full border-transparent bg-[#f1f3f5] focus-within:bg-[#e9ecef] focus-within:shadow-none dark:bg-muted/70 dark:focus-within:bg-muted"
+            className="w-auto min-w-0 flex-1"
           />
         </div>
 
-        {/* Telegram-Inspired Folder Tabs */}
-        <div className="custom-scrollbar mx-3 mb-2 flex shrink-0 items-center gap-1 overflow-x-auto pb-0.5">
+        {/* WhatsApp-Inspired Filter Pills */}
+        <div className="custom-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/50 px-3 pb-2">
           {[
             { id: "all" as const, label: "All", count: 0 },
             { id: "unread" as const, label: "Unread", count: unreadChats.length },
@@ -452,10 +452,10 @@ const ChatRightPannel = ({
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
-                  "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                  "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-all duration-150",
                   active
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-[#f1f3f5] text-muted-foreground hover:text-foreground dark:bg-muted/70"
+                    ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                    : "bg-[#f0f2f5] text-muted-foreground hover:bg-[#e5e8ec] hover:text-foreground dark:bg-white/[0.06] dark:hover:bg-white/[0.1]"
                 )}
               >
                 <span>{tab.label}</span>
@@ -477,7 +477,7 @@ const ChatRightPannel = ({
         </div>
 
         {/* Conversation list */}
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-20">
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1.5 pt-1 pb-20">
           <ChatConversationList
             chats={visibleChats}
             currentUserId={currentUser.id}
@@ -518,7 +518,7 @@ const ChatRightPannel = ({
           onClick={onNewChat}
           aria-label="New message"
           title="New message"
-          className="absolute bottom-4 right-4 z-10 size-12 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-transform hover:scale-105 active:scale-95"
+          className="absolute bottom-4 right-4 z-10 size-12 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-md shadow-black/10 ring-1 ring-black/[0.06] transition-all duration-150 hover:scale-105 hover:shadow-lg active:scale-95"
         >
           <SquarePen className="size-5" />
         </Button>

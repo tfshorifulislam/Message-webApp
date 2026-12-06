@@ -21,12 +21,12 @@ export function ChatSearch({
   return (
     <InputGroup
       className={cn(
-        "h-10 w-full rounded-xl border-transparent bg-muted/70 transition-all duration-200 focus-within:bg-surface focus-within:shadow-sm",
+        "h-9 w-full rounded-full border-transparent bg-[#f0f2f5] transition-all duration-150 focus-within:bg-white focus-within:ring-1 focus-within:ring-border/80 focus-within:shadow-xs dark:bg-white/[0.06] dark:focus-within:bg-white/[0.09]",
         className
       )}
     >
-      <InputGroupAddon>
-        <SearchIcon className="size-4 text-muted-foreground" />
+      <InputGroupAddon className="pl-3">
+        <SearchIcon className="size-4 text-muted-foreground/80" />
       </InputGroupAddon>
       <InputGroupInput
         ref={inputRef}
@@ -34,7 +34,7 @@ export function ChatSearch({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="text-sm"
+        className="text-[13.5px] placeholder:text-muted-foreground/75"
       />
       {value ? (
         <InputGroupAddon align="inline-end">
