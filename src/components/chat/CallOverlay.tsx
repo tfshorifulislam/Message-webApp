@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bluetooth,
   Check,
+  Lock,
   Maximize2,
   Mic,
   MicOff,
@@ -80,9 +81,9 @@ function formatDuration(totalSeconds: number): string {
 
 function ControlButton({
   label,
-  active,
-  danger,
-  disabled,
+  active = false,
+  danger = false,
+  disabled = false,
   onClick,
   children,
 }: {
@@ -94,29 +95,27 @@ function ControlButton({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1.5">
+    <div className="flex flex-col items-center gap-1">
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        onClick={onClick}
         disabled={disabled}
+        onClick={onClick}
         aria-label={label}
         title={label}
         className={cn(
-          "size-12 cursor-pointer rounded-full border text-white transition-colors",
+          "size-12 cursor-pointer rounded-full transition-all duration-150 hover:scale-105 active:scale-95 sm:size-13",
           danger
-            ? "border-rose-400/40 bg-rose-500 text-white hover:bg-rose-600"
+            ? "bg-rose-600 text-white shadow-lg shadow-rose-600/30 hover:bg-rose-500"
             : active
-              ? "border-white/30 bg-white text-[#17232c] hover:bg-white/90"
-              : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+              ? "bg-white text-[#111b21] shadow-md hover:bg-white/90"
+              : "bg-white/12 text-white hover:bg-white/20"
         )}
       >
         {children}
       </Button>
-      <span className="hidden text-[10px] font-medium text-white/60 sm:block">
-        {label}
-      </span>
+      <span className="text-[11px] font-medium text-white/75">{label}</span>
     </div>
   );
 }
@@ -133,7 +132,7 @@ const CallOverlay = ({
   isScreenSharing = false,
   elapsedSeconds,
   endReason,
-  callError = null,
+  callError,
   peerDisconnected,
   isRecipientRinging = false,
   audioOutputDevices = [],
@@ -149,16 +148,37 @@ const CallOverlay = ({
   onSelectAudioOutput,
 }: CallOverlayProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
-  const [fitMode, setFitMode] = useState<"auto" | "contain" | "cover">("auto");
-  const [remoteAspect, setRemoteAspect] = useState<"landscape" | "portrait">(
+  const [fitMode, setFitMode] = useState<"auto" | "cover" | "contain">("auto");
+  const [remoteAspect, setRemoteAspect] = useState<"portrait" | "landscape">(
     "landscape"
   );
   const [swapStreams, setSwapStreams] = useState(false);
+
+  // Draggable PiP offset (relative to bottom-right anchor)
+  const [pipOffset, setPipOffset] = useState({ x: 0, y: 0 });
+  const [isDraggingPip, setIsDraggingPip] = useState(false);
+  const dragStateRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const videoStageRef = useRef<HTMLDivElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const isVideo = activeCall?.callType === "video";
+
+  useEffect(() => {
+    if (callState === "idle") {
+      setPipOffset({ x: 0, y: 0 });
+      setIsExpanded(true);
+      setSwapStreams(false);
+    }
+  }, [callState]);
 
   useEffect(() => {
     const primaryStream = swapStreams ? remoteStream : localStream;
@@ -178,7 +198,11 @@ const CallOverlay = ({
     const audioEl = remoteAudioRef.current as
       | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
       | null;
-    if (!audioEl || !activeAudioOutputId || typeof audioEl.setSinkId !== "function") {
+    if (
+      !audioEl ||
+      !activeAudioOutputId ||
+      typeof audioEl.setSinkId !== "function"
+    ) {
       return;
     }
     void audioEl.setSinkId(activeAudioOutputId).catch(() => {});
@@ -205,16 +229,6 @@ const CallOverlay = ({
     }
   };
 
-  const activeOutput = audioOutputDevices.find(
-    (d) => d.deviceId === activeAudioOutputId
-  );
-  const OutputIcon =
-    activeOutput?.kind === "bluetooth"
-      ? Bluetooth
-      : activeOutput?.kind === "earpiece"
-        ? Smartphone
-        : Volume2;
-
   if (callState === "idle") {
     return null;
   }
@@ -228,14 +242,14 @@ const CallOverlay = ({
         ? "Ringing..."
         : "Calling..."
       : callState === "ringing"
-        ? `Incoming ${isVideo ? "video" : "audio"} call`
+        ? `Callink ${isVideo ? "video" : "audio"} call`
         : callState === "connecting"
           ? "Connecting..."
           : callState === "connected"
             ? peerDisconnected
               ? "Reconnecting..."
               : elapsedSeconds > 0
-                ? `Connected · ${formatDuration(elapsedSeconds)}`
+                ? formatDuration(elapsedSeconds)
                 : "Connected"
             : endReason || "Call ended";
 
@@ -249,13 +263,31 @@ const CallOverlay = ({
           ? "object-contain"
           : "object-cover";
 
-  // Compact floating view (only when the user minimizes an active call)
+  const activeOutput = audioOutputDevices.find(
+    (d) => d.deviceId === activeAudioOutputId
+  );
+  const OutputIcon =
+    activeOutput?.kind === "bluetooth"
+      ? Bluetooth
+      : activeOutput?.kind === "earpiece"
+        ? Smartphone
+        : Volume2;
+
+  // Compact floating PiP widget (when minimized while navigating other chats)
   if (!isExpanded && isLive) {
     return (
-      <div className="fixed bottom-3 left-3 right-3 z-50 overflow-hidden rounded-2xl border border-white/15 bg-[#101b22]/95 text-white shadow-2xl backdrop-blur-xl transition-all duration-300 sm:bottom-5 sm:left-auto sm:right-5 sm:w-80">
+      <div className="fixed bottom-3 left-3 right-3 z-50 overflow-hidden rounded-2xl border border-white/15 bg-[#111b21]/95 text-white shadow-2xl backdrop-blur-xl transition-all duration-300 sm:bottom-5 sm:left-auto sm:right-5 sm:w-80">
         <audio ref={remoteAudioRef} autoPlay playsInline />
         {isVideo ? (
-          <div className="relative aspect-video bg-black">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setIsExpanded(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setIsExpanded(true);
+            }}
+            className="relative aspect-video cursor-pointer bg-black"
+          >
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -267,16 +299,27 @@ const CallOverlay = ({
               autoPlay
               muted
               playsInline
-              className="absolute bottom-2 right-2 h-16 w-24 -scale-x-100 rounded-xl border border-white/25 bg-black object-cover shadow-md transition-all duration-300"
+              className={cn(
+                "absolute bottom-2 right-2 h-16 w-24 -scale-x-100 rounded-xl border border-white/25 bg-[#0b141a] object-cover shadow-md transition-opacity",
+                isCameraOff ? "opacity-0" : "opacity-100"
+              )}
             />
-            <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/75 to-transparent p-2.5">
+            <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent p-2.5">
               <span className="size-2 rounded-full bg-primary" />
               <p className="truncate text-xs font-semibold">{peerName}</p>
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-3 p-3">
-            <Avatar className="size-10 shrink-0">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setIsExpanded(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setIsExpanded(true);
+            }}
+            className="flex cursor-pointer items-center gap-3 p-3"
+          >
+            <Avatar className="size-11 shrink-0 ring-1 ring-white/15">
               <AvatarImage
                 src={remotePeer?.avatarUrl ?? undefined}
                 alt={peerName}
@@ -287,13 +330,13 @@ const CallOverlay = ({
             </Avatar>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{peerName}</p>
-              <p className="text-xs text-primary">{statusLabel}</p>
+              <p className="text-xs tabular-nums text-primary">{statusLabel}</p>
             </div>
           </div>
         )}
 
-        <div className="flex items-center justify-between border-t border-white/10 bg-black/30 px-3 py-2">
-          <span className="text-xs font-medium text-white/60">
+        <div className="flex items-center justify-between border-t border-white/10 bg-[#0b141a]/80 px-3 py-2">
+          <span className="text-xs font-medium tabular-nums text-white/75">
             {statusLabel}
           </span>
           <div className="flex items-center gap-1">
@@ -304,7 +347,7 @@ const CallOverlay = ({
               className={cn(
                 "size-8 cursor-pointer rounded-full",
                 isMuted
-                  ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                  ? "bg-white text-[#111b21] hover:bg-white/90"
                   : "text-white hover:bg-white/10"
               )}
               onClick={onToggleMute}
@@ -324,7 +367,7 @@ const CallOverlay = ({
                 className={cn(
                   "size-8 cursor-pointer rounded-full",
                   isCameraOff
-                    ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                    ? "bg-white text-[#111b21] hover:bg-white/90"
                     : "text-white hover:bg-white/10"
                 )}
                 onClick={onToggleCamera}
@@ -350,7 +393,7 @@ const CallOverlay = ({
             <Button
               type="button"
               size="icon"
-              className="size-8 cursor-pointer rounded-full bg-rose-500 text-white hover:bg-rose-600"
+              className="size-8 cursor-pointer rounded-full bg-rose-600 text-white hover:bg-rose-500"
               onClick={onEnd}
               aria-label="End call"
             >
@@ -368,126 +411,113 @@ const CallOverlay = ({
 
       <div
         className={cn(
-          "relative flex h-dvh w-full flex-col overflow-hidden bg-[#0a1218] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white shadow-2xl transition-all duration-300 sm:rounded-3xl sm:border sm:border-white/12 sm:pt-0 sm:pb-0",
+          "relative flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-b from-[#0b141a] via-[#111b21] to-[#0b141a] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white shadow-2xl transition-all duration-300 sm:rounded-3xl sm:border sm:border-white/12 sm:pt-0 sm:pb-0",
           isVideo && (callState === "connected" || isLive)
-            ? "sm:h-[90dvh] sm:w-[94vw] sm:max-w-6xl"
-            : "sm:h-auto sm:max-h-[90dvh] sm:max-w-xl"
+            ? "sm:h-[90dvh] sm:w-[94vw] sm:max-w-5xl"
+            : "sm:h-[640px] sm:max-h-[90dvh] sm:max-w-md"
         )}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-24 top-1/4 size-80 rounded-full bg-primary/10 blur-3xl"
-        />
-
         {/* Top bar */}
         <div
           className={cn(
-            "z-20 flex shrink-0 items-center justify-between gap-2 px-4 py-3 sm:px-6",
+            "z-20 flex shrink-0 items-center justify-between gap-2 px-4 py-3 sm:px-5",
             isVideo && (callState === "connected" || isLive)
-              ? "absolute inset-x-0 top-0 bg-gradient-to-b from-black/75 via-black/35 to-transparent"
-              : "relative border-b border-white/10"
+              ? "absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 via-black/40 to-transparent pb-6"
+              : "relative"
           )}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            {isLive && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/20"
+                onClick={() => setIsExpanded(false)}
+                aria-label="Minimize call"
+                title="Minimize"
+              >
+                <Minimize2 className="size-4" />
+              </Button>
+            )}
+
             {isVideo && (callState === "connected" || isLive) ? (
-              <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-white/10 bg-black/40 px-3 py-1.5 backdrop-blur-md">
-                <Avatar className="size-7 shrink-0">
-                  <AvatarImage
-                    src={remotePeer?.avatarUrl ?? undefined}
-                    alt={peerName}
-                  />
-                  <AvatarFallback className="bg-white/15 text-[10px] text-white">
-                    {peerName.slice(0, 2).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold sm:text-sm">
-                    {peerName}
-                  </p>
-                  <p className="text-[10px] text-white/70">{statusLabel}</p>
-                </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold leading-tight sm:text-base">
+                  {peerName}
+                </p>
+                <p className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-white/75">
+                  <Lock className="size-3 text-primary" />
+                  <span>{statusLabel}</span>
+                </p>
               </div>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-[11px] font-semibold">
-                {isVideo ? (
-                  <Video className="size-3.5 text-primary" />
-                ) : (
-                  <Phone className="size-3.5 text-primary" />
-                )}
-                {isVideo ? "Video call" : "Audio call"}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-2.5 py-1 text-[11px] font-medium text-white/75">
+                <Lock className="size-3 text-primary" />
+                End-to-end encrypted
               </span>
             )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
             {isVideo && videoQuality && callState === "connected" && (
               <span
                 className={cn(
                   "inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium backdrop-blur-md",
                   videoQuality.level === "critical"
                     ? "bg-rose-500/25 text-rose-200"
-                    : "bg-black/40 text-white/80"
+                    : "bg-black/45 text-white/85"
                 )}
               >
                 <Wifi className="size-3 text-primary" />
                 {videoQuality.level === "critical"
-                  ? "Weak network"
+                  ? "Weak"
                   : `${videoQuality.label} · ${videoQuality.fps}fps`}
               </span>
             )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
             {isVideo && isLive && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 cursor-pointer rounded-full border border-white/10 bg-black/40 text-white/80 backdrop-blur-md hover:bg-white/15 hover:text-white"
-                onClick={() =>
-                  setFitMode((prev) =>
-                    prev === "auto"
-                      ? "cover"
-                      : prev === "cover"
-                        ? "contain"
-                        : "auto"
-                  )
-                }
-                aria-label="Toggle video fit"
-                title={`Aspect fit: ${fitMode}`}
-              >
-                <RectangleHorizontal className="size-4" />
-              </Button>
-            )}
-            {isVideo && isLive && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 cursor-pointer rounded-full border border-white/10 bg-black/40 text-white/80 backdrop-blur-md hover:bg-white/15 hover:text-white"
-                onClick={() => void handleToggleBrowserPip()}
-                aria-label="Picture in Picture"
-                title="Picture-in-Picture"
-              >
-                <PictureInPicture2 className="size-4" />
-              </Button>
-            )}
-            {isLive && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 cursor-pointer rounded-full border border-white/10 bg-black/40 text-white/80 backdrop-blur-md hover:bg-white/15 hover:text-white"
-                onClick={() => setIsExpanded(false)}
-                aria-label="Minimize call"
-                title="Compact view"
-              >
-                <Minimize2 className="size-4" />
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 cursor-pointer rounded-full bg-white/10 text-white/85 backdrop-blur-md hover:bg-white/20 hover:text-white"
+                  onClick={() =>
+                    setFitMode((prev) =>
+                      prev === "auto"
+                        ? "cover"
+                        : prev === "cover"
+                          ? "contain"
+                          : "auto"
+                    )
+                  }
+                  aria-label="Toggle video fit"
+                  title={`Aspect fit: ${fitMode}`}
+                >
+                  <RectangleHorizontal className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 cursor-pointer rounded-full bg-white/10 text-white/85 backdrop-blur-md hover:bg-white/20 hover:text-white"
+                  onClick={() => void handleToggleBrowserPip()}
+                  aria-label="Picture in Picture"
+                  title="Picture-in-Picture"
+                >
+                  <PictureInPicture2 className="size-4" />
+                </Button>
+              </>
             )}
           </div>
         </div>
 
         {/* Main call area */}
         {isVideo && (callState === "connected" || isLive) ? (
-          <div className="relative min-h-0 flex-1 overflow-hidden bg-[#070d12]">
+          <div
+            ref={videoStageRef}
+            className="relative min-h-0 flex-1 overflow-hidden bg-[#0b141a]"
+          >
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -507,35 +537,83 @@ const CallOverlay = ({
               )}
             />
 
-            {callState !== "connected" && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/65 px-4 text-center backdrop-blur-sm">
-                <Avatar className="size-24 border-2 border-white/20 shadow-2xl">
+            {(callState !== "connected" || !remoteStream) && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#0b141a]/80 px-4 text-center backdrop-blur-sm">
+                <Avatar className="size-28 border-2 border-white/20 shadow-2xl">
                   <AvatarImage
                     src={remotePeer?.avatarUrl ?? undefined}
                     alt={peerName}
                   />
-                  <AvatarFallback className="bg-white/10 text-xl text-white">
+                  <AvatarFallback className="bg-white/10 text-2xl text-white">
                     {peerName.slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
                 <p className="max-w-full truncate text-xl font-semibold">
                   {peerName}
                 </p>
-                <p className="text-sm text-white/70">{statusLabel}</p>
+                <p className="text-sm text-white/75">{statusLabel}</p>
               </div>
             )}
 
-            {/* Floating Local PiP Window (click to swap) */}
+            {/* Draggable Local PiP Window (tap to swap, drag to reposition) */}
             {localStream && (
-              <button
-                type="button"
-                onClick={() => setSwapStreams((prev) => !prev)}
-                title="Tap to swap camera views"
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Local camera preview"
+                title="Drag to move · Tap to swap views"
+                style={{
+                  transform: `translate3d(${pipOffset.x}px, ${pipOffset.y}px, 0)`,
+                }}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setIsDraggingPip(true);
+                  dragStateRef.current = {
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: pipOffset.x,
+                    origY: pipOffset.y,
+                    moved: false,
+                  };
+                }}
+                onPointerMove={(e) => {
+                  const ds = dragStateRef.current;
+                  if (!ds) return;
+                  const dx = e.clientX - ds.startX;
+                  const dy = e.clientY - ds.startY;
+                  if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+                    ds.moved = true;
+                  }
+                  const stage = videoStageRef.current;
+                  const maxLeft = stage ? -(stage.clientWidth - 150) : -240;
+                  const maxUp = stage ? -(stage.clientHeight - 240) : -320;
+                  setPipOffset({
+                    x: Math.max(maxLeft, Math.min(12, ds.origX + dx)),
+                    y: Math.max(maxUp, Math.min(20, ds.origY + dy)),
+                  });
+                }}
+                onPointerUp={(e) => {
+                  const ds = dragStateRef.current;
+                  dragStateRef.current = null;
+                  setIsDraggingPip(false);
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  if (ds && !ds.moved) {
+                    setSwapStreams((prev) => !prev);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    setSwapStreams((prev) => !prev);
+                  }
+                }}
                 className={cn(
-                  "group/pip absolute bottom-24 right-4 z-20 overflow-hidden rounded-2xl border-2 border-white/25 bg-[#101b22] shadow-2xl transition-all duration-300 hover:scale-[1.03] hover:border-primary/70 focus:outline-none sm:bottom-28 sm:right-6",
+                  "absolute bottom-28 right-4 z-20 cursor-grab touch-none overflow-hidden rounded-2xl border-2 border-white/25 bg-[#111b21] shadow-2xl active:cursor-grabbing sm:bottom-32 sm:right-6",
+                  !isDraggingPip && "transition-transform duration-200",
                   remoteAspect === "portrait"
                     ? "h-36 w-24 sm:h-44 sm:w-32"
-                    : "h-28 w-20 sm:h-36 sm:w-56"
+                    : "h-28 w-20 sm:h-36 sm:w-52"
                 )}
               >
                 <video
@@ -544,25 +622,25 @@ const CallOverlay = ({
                   muted
                   playsInline
                   className={cn(
-                    "h-full w-full object-cover transition-opacity duration-200",
+                    "pointer-events-none h-full w-full object-cover transition-opacity duration-200",
                     !swapStreams && !isScreenSharing ? "-scale-x-100" : "",
                     isCameraOff && !swapStreams ? "opacity-0" : "opacity-100"
                   )}
                 />
                 {isCameraOff && !swapStreams && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#132029] text-white/70">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#182229] text-white/70">
                     <VideoOff className="size-5" />
                     <span className="text-[10px] font-medium">Camera off</span>
                   </div>
                 )}
-                <span className="absolute bottom-1.5 left-2 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                <span className="pointer-events-none absolute bottom-1.5 left-2 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
                   {swapStreams ? peerName : "You"}
                 </span>
-              </button>
+              </div>
             )}
           </div>
         ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 sm:flex-none sm:py-14">
+          <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-6 py-8">
             <div className="relative">
               {(callState === "calling" || callState === "ringing") && (
                 <>
@@ -573,7 +651,7 @@ const CallOverlay = ({
                   />
                 </>
               )}
-              <Avatar className="size-28 border-2 border-white/10 shadow-2xl sm:size-32">
+              <Avatar className="size-32 border-2 border-white/15 shadow-2xl sm:size-36">
                 <AvatarImage
                   src={remotePeer?.avatarUrl ?? undefined}
                   alt={peerName}
@@ -585,60 +663,57 @@ const CallOverlay = ({
             </div>
 
             <div className="text-center">
-              <h3 className="text-2xl font-bold tracking-tight">{peerName}</h3>
+              <h3 className="text-2xl font-semibold tracking-tight text-white">
+                {peerName}
+              </h3>
               {peerUsername && (
-                <p className="mt-0.5 text-sm text-white/50">{peerUsername}</p>
+                <p className="mt-0.5 text-xs text-white/50">{peerUsername}</p>
               )}
               <p
                 className={cn(
-                  "mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-semibold",
-                  callState === "connected"
-                    ? "bg-primary/15 text-primary"
-                    : "bg-white/10 text-white/80"
+                  "mt-2.5 text-sm font-medium tabular-nums",
+                  callState === "connected" ? "text-primary" : "text-white/75"
                 )}
               >
-                {callState === "connected" && (
-                  <span className="size-1.5 rounded-full bg-primary" />
-                )}
                 {statusLabel}
               </p>
             </div>
 
-            <div className="mt-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-white/30">
-              <CallinkMark className="size-5 rounded-lg" />
-              Secured by Callink
+            <div className="mt-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-white/35">
+              <CallinkMark className="size-4 rounded-md" />
+              Callink
             </div>
           </div>
         )}
 
         {/* Inline error notice during active call */}
         {callError && (
-          <div className="relative z-10 border-y border-rose-500/30 bg-rose-500/15 px-4 py-2 text-center text-xs text-rose-200">
+          <div className="relative z-20 border-y border-rose-500/30 bg-rose-500/15 px-4 py-2 text-center text-xs text-rose-200">
             {callError}
           </div>
         )}
 
-        {/* Controls */}
+        {/* Bottom Floating Controls */}
         <div
           className={cn(
-            "z-20 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6",
+            "z-20 flex justify-center px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:px-6",
             isVideo && (callState === "connected" || isLive)
-              ? "absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/80 via-black/40 to-transparent pt-8"
-              : "relative border-t border-white/10 bg-white/[0.03]"
+              ? "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent pt-10"
+              : "relative"
           )}
         >
           {callState === "ringing" ? (
-            <div className="flex items-center justify-center gap-8">
+            <div className="pointer-events-auto flex items-center justify-center gap-12 pb-2">
               <div className="flex flex-col items-center gap-2">
                 <Button
                   type="button"
                   onClick={onReject}
-                  className="size-14 cursor-pointer rounded-full bg-rose-500 text-white shadow-lg hover:bg-rose-600"
+                  className="size-16 cursor-pointer rounded-full bg-rose-600 text-white shadow-xl shadow-rose-600/30 transition-transform hover:scale-105 hover:bg-rose-500 active:scale-95"
                   aria-label="Decline call"
                 >
                   <PhoneOff className="size-6" />
                 </Button>
-                <span className="text-xs font-medium text-white/60">
+                <span className="text-xs font-medium text-white/75">
                   Decline
                 </span>
               </div>
@@ -646,50 +721,30 @@ const CallOverlay = ({
                 <Button
                   type="button"
                   onClick={onAccept}
-                  className="size-14 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90"
+                  className="size-16 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-xl shadow-primary/30 transition-transform hover:scale-105 hover:bg-primary/90 active:scale-95"
                   aria-label="Accept call"
                 >
-                  <Phone className="size-6" />
+                  {isVideo ? (
+                    <Video className="size-6" />
+                  ) : (
+                    <Phone className="size-6" />
+                  )}
                 </Button>
-                <span className="text-xs font-medium text-white/60">
+                <span className="text-xs font-medium text-white/75">
                   Accept
                 </span>
               </div>
             </div>
           ) : callState === "ended" ? (
-            <p className="text-center text-sm text-white/60">
+            <p className="pb-2 text-center text-sm text-white/70">
               {endReason || "Call ended"}
             </p>
           ) : (
-            <div className="flex items-start justify-center gap-4 sm:gap-6">
-              <ControlButton
-                label={isMuted ? "Unmute" : "Mute"}
-                active={isMuted}
-                onClick={onToggleMute}
-              >
-                {isMuted ? (
-                  <MicOff className="size-5" />
-                ) : (
-                  <Mic className="size-5" />
-                )}
-              </ControlButton>
-
+            <div className="pointer-events-auto flex flex-wrap items-start justify-center gap-3 rounded-3xl border border-white/10 bg-[#1f2c34]/90 px-4 py-3 shadow-2xl backdrop-blur-xl sm:gap-5 sm:px-6">
               {isVideo && (
                 <>
                   <ControlButton
-                    label={isCameraOff ? "Camera on" : "Camera off"}
-                    active={isCameraOff}
-                    onClick={onToggleCamera}
-                  >
-                    {isCameraOff ? (
-                      <VideoOff className="size-5" />
-                    ) : (
-                      <Video className="size-5" />
-                    )}
-                  </ControlButton>
-
-                  <ControlButton
-                    label="Switch camera"
+                    label="Flip"
                     disabled={isSwitchingCamera}
                     onClick={onSwitchCamera}
                   >
@@ -701,15 +756,17 @@ const CallOverlay = ({
                     />
                   </ControlButton>
 
-                  {onToggleScreenShare && (
-                    <ControlButton
-                      label={isScreenSharing ? "Stop share" : "Share screen"}
-                      active={isScreenSharing}
-                      onClick={onToggleScreenShare}
-                    >
-                      <MonitorUp className="size-5" />
-                    </ControlButton>
-                  )}
+                  <ControlButton
+                    label={isCameraOff ? "Camera off" : "Camera"}
+                    active={isCameraOff}
+                    onClick={onToggleCamera}
+                  >
+                    {isCameraOff ? (
+                      <VideoOff className="size-5" />
+                    ) : (
+                      <Video className="size-5" />
+                    )}
+                  </ControlButton>
                 </>
               )}
 
@@ -717,18 +774,18 @@ const CallOverlay = ({
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <div className="flex flex-col items-center gap-1.5">
+                      <div className="flex flex-col items-center gap-1">
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-12 cursor-pointer rounded-full bg-white/12 text-white transition-all hover:scale-105 hover:bg-white/20 sm:size-13"
+                          className="size-12 cursor-pointer rounded-full bg-white/12 text-white transition-all duration-150 hover:scale-105 hover:bg-white/20 sm:size-13"
                           aria-label="Audio output"
                           title={activeOutput?.label || "Audio output"}
                         >
                           <OutputIcon className="size-5" />
                         </Button>
-                        <span className="text-[11px] font-medium text-white/65">
+                        <span className="text-[11px] font-medium text-white/75">
                           {activeOutput?.kind === "bluetooth"
                             ? "Bluetooth"
                             : activeOutput?.kind === "earpiece"
@@ -773,7 +830,29 @@ const CallOverlay = ({
                 </DropdownMenu>
               )}
 
-              <ControlButton label="End call" danger onClick={onEnd}>
+              <ControlButton
+                label={isMuted ? "Unmute" : "Mute"}
+                active={isMuted}
+                onClick={onToggleMute}
+              >
+                {isMuted ? (
+                  <MicOff className="size-5" />
+                ) : (
+                  <Mic className="size-5" />
+                )}
+              </ControlButton>
+
+              {isVideo && onToggleScreenShare && (
+                <ControlButton
+                  label={isScreenSharing ? "Stop" : "Share"}
+                  active={isScreenSharing}
+                  onClick={onToggleScreenShare}
+                >
+                  <MonitorUp className="size-5" />
+                </ControlButton>
+              )}
+
+              <ControlButton label="End" danger onClick={onEnd}>
                 <PhoneOff className="size-5" />
               </ControlButton>
             </div>
