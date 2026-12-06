@@ -84,6 +84,7 @@ function ParticipantTile({
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPortrait, setIsPortrait] = useState(false);
 
   const hasVideo =
     isVideoCall &&
@@ -114,7 +115,7 @@ function ParticipantTile({
   return (
     <div
       className={cn(
-        "relative flex aspect-video min-h-[150px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#101b22] transition-all",
+        "relative flex h-full w-full min-h-[160px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#0b1319] transition-all duration-300",
         isSpeaking
           ? "border-primary ring-2 ring-primary/60"
           : "border-white/10"
@@ -128,8 +129,15 @@ function ParticipantTile({
           autoPlay
           playsInline
           muted={isSelf || speakerMuted}
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            if (v.videoWidth > 0 && v.videoHeight > 0) {
+              setIsPortrait(v.videoHeight > v.videoWidth);
+            }
+          }}
           className={cn(
-            "absolute inset-0 h-full w-full object-cover",
+            "absolute inset-0 h-full w-full transition-all duration-300",
+            isPortrait ? "object-contain" : "object-cover",
             isSelf ? "-scale-x-100" : ""
           )}
         />
@@ -270,6 +278,7 @@ const GroupCallOverlay = ({
   onSwitchCamera,
 }: GroupCallOverlayProps) => {
   const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [spotlightUserId, setSpotlightUserId] = useState<string | null>(null);
 
   if (groupCallState === "idle") {
     return null;
@@ -336,14 +345,26 @@ const GroupCallOverlay = ({
 
   const isVideoCall = activeGroupCall?.callType === "video";
   const isHost = activeGroupCall?.callerId === currentUserId;
+  const selfParticipant = participants.find((p) => p.userId === currentUserId);
+  const remoteParticipants = participants.filter(
+    (p) => p.userId !== currentUserId
+  );
+  const isTwoPersonVideo =
+    Boolean(isVideoCall) &&
+    participants.length === 2 &&
+    Boolean(selfParticipant) &&
+    remoteParticipants.length === 1;
+  const spotlighted = spotlightUserId
+    ? participants.find((p) => p.userId === spotlightUserId) ?? null
+    : null;
   const gridColsClass =
     participants.length <= 1
-      ? "grid-cols-1 max-w-2xl"
+      ? "grid-cols-1 max-w-5xl"
       : participants.length === 2
-        ? "grid-cols-1 sm:grid-cols-2 max-w-4xl"
+        ? "grid-cols-1 md:grid-cols-2 max-w-6xl"
         : participants.length <= 4
-          ? "grid-cols-1 sm:grid-cols-2 max-w-5xl"
-          : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-6xl";
+          ? "grid-cols-1 sm:grid-cols-2 max-w-6xl"
+          : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-7xl";
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#0d161d] text-white">
@@ -398,26 +419,112 @@ const GroupCallOverlay = ({
         </div>
       )}
 
-      {/* Participant Grid */}
-      <main className="custom-scrollbar flex flex-1 items-center justify-center overflow-y-auto p-4 sm:p-6">
-        <div className={cn("grid w-full gap-3 sm:gap-4", gridColsClass)}>
-          {participants.map((p) => {
-            const isSelf = p.userId === currentUserId;
-            const stream = isSelf ? localStream : remoteStreams[p.userId] ?? null;
-            return (
+      {/* Participant Stage / Grid */}
+      <main className="custom-scrollbar relative flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-3 sm:p-5">
+        {isTwoPersonVideo && selfParticipant && remoteParticipants[0] ? (
+          <div className="relative h-full w-full max-w-6xl overflow-hidden rounded-3xl">
+            <ParticipantTile
+              participant={remoteParticipants[0]}
+              isSelf={false}
+              isVideoCall
+              stream={remoteStreams[remoteParticipants[0].userId] ?? null}
+              isSpeaking={Boolean(speakingUsers[remoteParticipants[0].userId])}
+              speakerMuted={speakerMuted}
+              audioOutputId={selectedAudioOutputId}
+            />
+            <div className="absolute bottom-4 right-4 z-20 h-32 w-24 overflow-hidden rounded-2xl border-2 border-white/25 shadow-2xl transition-all duration-300 sm:h-40 sm:w-56">
               <ParticipantTile
-                key={p.userId}
-                participant={p}
-                isSelf={isSelf}
-                isVideoCall={Boolean(isVideoCall)}
-                stream={stream}
-                isSpeaking={Boolean(speakingUsers[p.userId])}
+                participant={selfParticipant}
+                isSelf
+                isVideoCall
+                stream={localStream}
+                isSpeaking={Boolean(speakingUsers[selfParticipant.userId])}
                 speakerMuted={speakerMuted}
                 audioOutputId={selectedAudioOutputId}
               />
-            );
-          })}
-        </div>
+            </div>
+          </div>
+        ) : spotlighted ? (
+          <div className="flex h-full w-full max-w-7xl flex-col gap-3">
+            <div
+              onClick={() => setSpotlightUserId(null)}
+              title="Click to return to grid"
+              className="min-h-0 flex-1 cursor-pointer"
+            >
+              <ParticipantTile
+                participant={spotlighted}
+                isSelf={spotlighted.userId === currentUserId}
+                isVideoCall={Boolean(isVideoCall)}
+                stream={
+                  spotlighted.userId === currentUserId
+                    ? localStream
+                    : remoteStreams[spotlighted.userId] ?? null
+                }
+                isSpeaking={Boolean(speakingUsers[spotlighted.userId])}
+                speakerMuted={speakerMuted}
+                audioOutputId={selectedAudioOutputId}
+              />
+            </div>
+            <div className="custom-scrollbar flex h-28 shrink-0 gap-2.5 overflow-x-auto pb-1 sm:h-32">
+              {participants
+                .filter((p) => p.userId !== spotlighted.userId)
+                .map((p) => {
+                  const isSelf = p.userId === currentUserId;
+                  return (
+                    <div
+                      key={p.userId}
+                      onClick={() => setSpotlightUserId(p.userId)}
+                      className="w-44 shrink-0 cursor-pointer sm:w-52"
+                    >
+                      <ParticipantTile
+                        participant={p}
+                        isSelf={isSelf}
+                        isVideoCall={Boolean(isVideoCall)}
+                        stream={isSelf ? localStream : remoteStreams[p.userId] ?? null}
+                        isSpeaking={Boolean(speakingUsers[p.userId])}
+                        speakerMuted={speakerMuted}
+                        audioOutputId={selectedAudioOutputId}
+                      />
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "grid h-full w-full auto-rows-fr gap-3 sm:gap-4",
+              gridColsClass
+            )}
+          >
+            {participants.map((p) => {
+              const isSelf = p.userId === currentUserId;
+              const stream = isSelf ? localStream : remoteStreams[p.userId] ?? null;
+              return (
+                <div
+                  key={p.userId}
+                  onClick={() => {
+                    if (participants.length > 1) setSpotlightUserId(p.userId);
+                  }}
+                  className={cn(
+                    "min-h-0 transition-all duration-300",
+                    participants.length > 1 && "cursor-pointer"
+                  )}
+                >
+                  <ParticipantTile
+                    participant={p}
+                    isSelf={isSelf}
+                    isVideoCall={Boolean(isVideoCall)}
+                    stream={stream}
+                    isSpeaking={Boolean(speakingUsers[p.userId])}
+                    speakerMuted={speakerMuted}
+                    audioOutputId={selectedAudioOutputId}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
       </main>
 
       {/* Controls */}

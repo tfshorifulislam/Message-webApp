@@ -9,6 +9,7 @@ import {
   MonitorUp,
   Phone,
   PhoneOff,
+  RectangleHorizontal,
   SwitchCamera,
   Video,
   VideoOff,
@@ -127,6 +128,11 @@ const CallOverlay = ({
   onToggleScreenShare,
 }: CallOverlayProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  const [fitMode, setFitMode] = useState<"auto" | "contain" | "cover">("auto");
+  const [remoteAspect, setRemoteAspect] = useState<"landscape" | "portrait">(
+    "landscape"
+  );
+  const [swapStreams, setSwapStreams] = useState(false);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -134,19 +140,18 @@ const CallOverlay = ({
   const isVideo = activeCall?.callType === "video";
 
   useEffect(() => {
-    if (localVideoRef.current && localStream) {
-      localVideoRef.current.srcObject = localStream;
+    const primaryStream = swapStreams ? remoteStream : localStream;
+    const secondaryStream = swapStreams ? localStream : remoteStream;
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = primaryStream ?? null;
     }
-  }, [localStream, callState, isExpanded]);
-
-  useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream;
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = secondaryStream ?? null;
     }
     if (remoteAudioRef.current && remoteStream) {
       remoteAudioRef.current.srcObject = remoteStream;
     }
-  }, [remoteStream, callState, isExpanded]);
+  }, [localStream, remoteStream, callState, isExpanded, swapStreams]);
 
   if (callState === "idle") {
     return null;
@@ -169,11 +174,19 @@ const CallOverlay = ({
             : endReason || "Call ended";
 
   const isLive = callState === "connected" || callState === "connecting";
+  const resolvedObjectFit =
+    fitMode === "contain"
+      ? "object-contain"
+      : fitMode === "cover"
+        ? "object-cover"
+        : remoteAspect === "portrait"
+          ? "object-contain"
+          : "object-cover";
 
   // Compact floating view (only when the user minimizes an active call)
   if (!isExpanded && isLive) {
     return (
-      <div className="fixed bottom-3 left-3 right-3 z-50 overflow-hidden rounded-2xl border border-white/10 bg-[#17232c] text-white shadow-2xl sm:bottom-5 sm:left-auto sm:right-5 sm:w-72">
+      <div className="fixed bottom-3 left-3 right-3 z-50 overflow-hidden rounded-2xl border border-white/15 bg-[#101b22]/95 text-white shadow-2xl backdrop-blur-xl transition-all duration-300 sm:bottom-5 sm:left-auto sm:right-5 sm:w-80">
         <audio ref={remoteAudioRef} autoPlay playsInline />
         {isVideo ? (
           <div className="relative aspect-video bg-black">
@@ -188,9 +201,9 @@ const CallOverlay = ({
               autoPlay
               muted
               playsInline
-              className="absolute bottom-2 right-2 h-16 w-24 rounded-lg border border-white/20 object-cover"
+              className="absolute bottom-2 right-2 h-16 w-24 -scale-x-100 rounded-xl border border-white/25 bg-black object-cover shadow-md transition-all duration-300"
             />
-            <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent p-2">
+            <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/75 to-transparent p-2.5">
               <span className="size-2 rounded-full bg-primary" />
               <p className="truncate text-xs font-semibold">{peerName}</p>
             </div>
@@ -263,36 +276,70 @@ const CallOverlay = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-0 backdrop-blur-md transition-all duration-300 sm:p-4 lg:p-6">
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
-      <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#0d161d] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:max-w-2xl sm:rounded-3xl sm:border sm:border-white/10 sm:pt-0 sm:pb-0">
+      <div
+        className={cn(
+          "relative flex h-dvh w-full flex-col overflow-hidden bg-[#0a1218] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white shadow-2xl transition-all duration-300 sm:rounded-3xl sm:border sm:border-white/12 sm:pt-0 sm:pb-0",
+          isVideo && (callState === "connected" || isLive)
+            ? "sm:h-[90dvh] sm:w-[94vw] sm:max-w-6xl"
+            : "sm:h-auto sm:max-h-[90dvh] sm:max-w-xl"
+        )}
+      >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -left-24 top-1/4 size-72 rounded-full bg-primary/10 blur-3xl"
+          className="pointer-events-none absolute -left-24 top-1/4 size-80 rounded-full bg-primary/10 blur-3xl"
         />
 
         {/* Top bar */}
-        <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-3 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-[11px] font-semibold">
-              {isVideo ? (
-                <Video className="size-3.5 text-primary" />
-              ) : (
-                <Phone className="size-3.5 text-primary" />
-              )}
-              {isVideo ? "Video call" : "Audio call"}
-            </span>
+        <div
+          className={cn(
+            "z-20 flex shrink-0 items-center justify-between gap-2 px-4 py-3 sm:px-6",
+            isVideo && (callState === "connected" || isLive)
+              ? "absolute inset-x-0 top-0 bg-gradient-to-b from-black/75 via-black/35 to-transparent"
+              : "relative border-b border-white/10"
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            {isVideo && (callState === "connected" || isLive) ? (
+              <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-white/10 bg-black/40 px-3 py-1.5 backdrop-blur-md">
+                <Avatar className="size-7 shrink-0">
+                  <AvatarImage
+                    src={remotePeer?.avatarUrl ?? undefined}
+                    alt={peerName}
+                  />
+                  <AvatarFallback className="bg-white/15 text-[10px] text-white">
+                    {peerName.slice(0, 2).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold sm:text-sm">
+                    {peerName}
+                  </p>
+                  <p className="text-[10px] text-white/70">{statusLabel}</p>
+                </div>
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-[11px] font-semibold">
+                {isVideo ? (
+                  <Video className="size-3.5 text-primary" />
+                ) : (
+                  <Phone className="size-3.5 text-primary" />
+                )}
+                {isVideo ? "Video call" : "Audio call"}
+              </span>
+            )}
             {isVideo && videoQuality && callState === "connected" && (
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium",
+                  "inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium backdrop-blur-md",
                   videoQuality.level === "critical"
-                    ? "bg-rose-500/20 text-rose-200"
-                    : "bg-white/10 text-white/70"
+                    ? "bg-rose-500/25 text-rose-200"
+                    : "bg-black/40 text-white/80"
                 )}
               >
-                <Wifi className="size-3" />
+                <Wifi className="size-3 text-primary" />
                 {videoQuality.level === "critical"
                   ? "Weak network"
                   : `${videoQuality.label} · ${videoQuality.fps}fps`}
@@ -300,16 +347,34 @@ const CallOverlay = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1">
-            <span className="hidden text-xs font-medium text-white/60 sm:block">
-              {callState === "connected" ? statusLabel : ""}
-            </span>
+          <div className="flex items-center gap-1.5">
+            {isVideo && isLive && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 cursor-pointer rounded-full border border-white/10 bg-black/40 text-white/80 backdrop-blur-md hover:bg-white/15 hover:text-white"
+                onClick={() =>
+                  setFitMode((prev) =>
+                    prev === "auto"
+                      ? "cover"
+                      : prev === "cover"
+                        ? "contain"
+                        : "auto"
+                  )
+                }
+                aria-label="Toggle video fit"
+                title={`Aspect fit: ${fitMode}`}
+              >
+                <RectangleHorizontal className="size-4" />
+              </Button>
+            )}
             {isLive && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8 cursor-pointer rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+                className="size-8 cursor-pointer rounded-full border border-white/10 bg-black/40 text-white/80 backdrop-blur-md hover:bg-white/15 hover:text-white"
                 onClick={() => setIsExpanded(false)}
                 aria-label="Minimize call"
                 title="Compact view"
@@ -322,60 +387,79 @@ const CallOverlay = ({
 
         {/* Main call area */}
         {isVideo && (callState === "connected" || isLive) ? (
-          <div className="relative min-h-0 flex-1 bg-black sm:aspect-video sm:flex-none">
+          <div className="relative min-h-0 flex-1 overflow-hidden bg-[#070d12]">
             <video
               ref={remoteVideoRef}
               autoPlay
               playsInline
-              className="h-full w-full object-cover"
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                if (v.videoWidth > 0 && v.videoHeight > 0) {
+                  setRemoteAspect(
+                    v.videoHeight > v.videoWidth ? "portrait" : "landscape"
+                  );
+                }
+              }}
+              className={cn(
+                "h-full w-full transition-all duration-300",
+                resolvedObjectFit,
+                swapStreams && !isScreenSharing ? "-scale-x-100" : ""
+              )}
             />
 
             {callState !== "connected" && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 px-4 text-center">
-                <Avatar className="size-20 border-2 border-white/20">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/65 px-4 text-center backdrop-blur-sm">
+                <Avatar className="size-24 border-2 border-white/20 shadow-2xl">
                   <AvatarImage
                     src={remotePeer?.avatarUrl ?? undefined}
                     alt={peerName}
                   />
-                  <AvatarFallback className="bg-white/10 text-lg text-white">
+                  <AvatarFallback className="bg-white/10 text-xl text-white">
                     {peerName.slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
-                <p className="max-w-full truncate text-lg font-semibold">
+                <p className="max-w-full truncate text-xl font-semibold">
                   {peerName}
                 </p>
                 <p className="text-sm text-white/70">{statusLabel}</p>
               </div>
             )}
 
+            {/* Floating Local PiP Window (click to swap) */}
             {localStream && (
-              <video
-                ref={localVideoRef}
-                autoPlay
-                muted
-                playsInline
+              <button
+                type="button"
+                onClick={() => setSwapStreams((prev) => !prev)}
+                title="Tap to swap camera views"
                 className={cn(
-                  "absolute bottom-3 right-3 h-28 w-20 rounded-xl border border-white/25 bg-black object-cover shadow-lg sm:h-32 sm:w-44",
-                  isCameraOff ? "opacity-30" : ""
+                  "group/pip absolute bottom-24 right-4 z-20 overflow-hidden rounded-2xl border-2 border-white/25 bg-[#101b22] shadow-2xl transition-all duration-300 hover:scale-[1.03] hover:border-primary/70 focus:outline-none sm:bottom-28 sm:right-6",
+                  remoteAspect === "portrait"
+                    ? "h-36 w-24 sm:h-44 sm:w-32"
+                    : "h-28 w-20 sm:h-36 sm:w-56"
                 )}
-              />
-            )}
-
-            <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 py-3">
-              <Avatar className="size-7">
-                <AvatarImage
-                  src={remotePeer?.avatarUrl ?? undefined}
-                  alt={peerName}
+              >
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className={cn(
+                    "h-full w-full object-cover transition-opacity duration-200",
+                    !swapStreams && !isScreenSharing ? "-scale-x-100" : "",
+                    isCameraOff && !swapStreams ? "opacity-0" : "opacity-100"
+                  )}
                 />
-                <AvatarFallback className="bg-white/10 text-[10px] text-white">
-                  {peerName.slice(0, 2).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{peerName}</p>
-                <p className="text-[11px] text-white/60">{statusLabel}</p>
-              </div>
-            </div>
+                {isCameraOff && !swapStreams && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#132029] text-white/70">
+                    <VideoOff className="size-5" />
+                    <span className="text-[10px] font-medium">Camera off</span>
+                  </div>
+                )}
+                <span className="absolute bottom-1.5 left-2 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                  {swapStreams ? peerName : "You"}
+                </span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 sm:flex-none sm:py-14">
@@ -435,7 +519,14 @@ const CallOverlay = ({
         )}
 
         {/* Controls */}
-        <div className="relative z-10 border-t border-white/10 bg-white/[0.03] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
+        <div
+          className={cn(
+            "z-20 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6",
+            isVideo && (callState === "connected" || isLive)
+              ? "absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/80 via-black/40 to-transparent pt-8"
+              : "relative border-t border-white/10 bg-white/[0.03]"
+          )}
+        >
           {callState === "ringing" ? (
             <div className="flex items-center justify-center gap-8">
               <div className="flex flex-col items-center gap-2">
