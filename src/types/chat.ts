@@ -160,6 +160,7 @@ export type AttachmentDraftPayload = {
   file: Blob;
   fileName: string;
   mimeType: string;
+  caption?: string;
 };
 
 export type VoiceDraftPayload = {
@@ -184,6 +185,7 @@ export type SendMessageInput = {
   encryptionVersion?: number;
   senderDeviceId?: number;
   encryptedEnvelopes?: EncryptedEnvelope[];
+  attachmentToken?: string;
 };
 
 export type CallType = "audio" | "video";

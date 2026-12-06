@@ -52,6 +52,7 @@ export {
   starMessage,
   toggleMessageReaction,
   unstarMessage,
+  uploadAttachmentFile,
   type ListMessagesParams,
 } from "./messages.api";
 export {

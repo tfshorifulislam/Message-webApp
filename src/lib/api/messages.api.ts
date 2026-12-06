@@ -5,7 +5,7 @@ import type {
   PaginationMeta,
   SendMessageInput,
 } from "@/types/chat";
-import { API_BASE_URL, ApiError, apiRequest } from "./client";
+import { API_BASE_URL, ApiError, apiRequest, getCsrfToken } from "./client";
 
 type ListMessagesResponse = {
   success: boolean;
@@ -196,6 +196,84 @@ export function resolveAttachmentUrl(attachmentPath: string): string {
   return resolveVoiceAudioUrl(attachmentPath);
 }
 
+export function uploadAttachmentFile(
+  conversationId: string,
+  input: {
+    file: Blob;
+    fileName: string;
+    mimeType: string;
+  },
+  onProgress?: (percent: number) => void
+): Promise<{
+  attachmentToken: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+}> {
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams();
+    params.set("fileName", input.fileName || "attachment");
+
+    const url = `${API_BASE_URL}/conversations/${encodeURIComponent(
+      conversationId
+    )}/attachments/upload?${params.toString()}`;
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader(
+      "Content-Type",
+      input.mimeType || input.file.type || "application/octet-stream"
+    );
+    const csrfToken = getCsrfToken();
+    if (csrfToken) {
+      xhr.setRequestHeader("x-csrf-token", csrfToken);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0 && onProgress) {
+        onProgress(Math.min(95, Math.round((event.loaded / event.total) * 95)));
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText) as {
+          success?: boolean;
+          data?: {
+            attachmentToken: string;
+            fileName: string;
+            mimeType: string;
+            byteSize: number;
+          };
+          message?: string;
+          code?: string;
+        };
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.data?.attachmentToken) {
+          onProgress?.(98);
+          resolve(parsed.data);
+          return;
+        }
+        reject(
+          new ApiError(
+            parsed.message || `Upload failed (${xhr.status})`,
+            xhr.status,
+            parsed.code
+          )
+        );
+      } catch {
+        reject(new ApiError(`Upload failed (${xhr.status})`, xhr.status));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new ApiError("Network error during file upload", 0));
+    };
+
+    xhr.send(input.file);
+  });
+}
+
 export function sendAttachmentMessage(
   conversationId: string,
   input: {
@@ -224,6 +302,10 @@ export function sendAttachmentMessage(
       "Content-Type",
       input.mimeType || input.file.type || "application/octet-stream"
     );
+    const csrfToken = getCsrfToken();
+    if (csrfToken) {
+      xhr.setRequestHeader("x-csrf-token", csrfToken);
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0 && onProgress) {

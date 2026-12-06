@@ -63,7 +63,6 @@ import {
   pinMessage,
   rejectMessageRequest,
   reportUser,
-  sendAttachmentMessage,
   sendMessage,
   sendVoiceMessage,
   setDisappearingMessages,
@@ -73,6 +72,7 @@ import {
   unstarMessage,
   updateMyProfile,
   updateMySettings,
+  uploadAttachmentFile,
 } from "@/lib/api";
 import {
   connectSocket,
@@ -197,7 +197,9 @@ const ChatLayout = () => {
   const countedRequestMsgIdsRef = useRef<Set<string>>(new Set());
 
   const decryptMessageIfNeeded = useCallback(async (msg: Message): Promise<Message> => {
-    const manager = e2eeRef.current;
+    const manager =
+      e2eeRef.current ??
+      (currentUserIdRef.current ? getE2eeManager(currentUserIdRef.current) : null);
     if (
       !manager ||
       !msg.isEncrypted ||
@@ -221,7 +223,7 @@ const ChatLayout = () => {
       if (payload.kind === "media") {
         return {
           ...msg,
-          content: payload.caption || payload.media.fileName,
+          content: payload.caption || "",
           encryptedMedia: payload.media,
         };
       }
@@ -1852,13 +1854,12 @@ const ChatLayout = () => {
 
     // Encrypt file locally with AES-256-GCM before uploading
     const encryptedMedia = await encryptMediaBlob(draft.file);
-    const uploaded = await sendAttachmentMessage(
+    const uploadedFile = await uploadAttachmentFile(
       convId,
       {
         file: encryptedMedia.encryptedBlob,
-        fileName: "encrypted.bin",
+        fileName: draft.fileName,
         mimeType: "application/octet-stream",
-        replyToId,
       },
       onProgress
     );
@@ -1872,26 +1873,31 @@ const ChatLayout = () => {
       byteSize: draft.file.size,
     };
 
+    const caption = draft.caption?.trim() || "";
     const mediaPayload = {
       kind: "media" as const,
-      caption: draft.fileName,
+      caption: caption || undefined,
       media: mediaDescriptor,
       sentAt: new Date().toISOString(),
     };
+
+    const messageType = draft.mimeType.startsWith("image/") ? "image" : "file";
+    let sentMessage: Message;
 
     if (selectedChat.type === "private" && selectedChat.participant?.id) {
       const enc = await manager.encryptPairwisePayload(
         [selectedChat.participant.id],
         mediaPayload
       );
-      await sendMessage(convId, {
+      sentMessage = await sendMessage(convId, {
         content: "[Encrypted attachment]",
-        messageType: "text",
-        replyToId: uploaded.id,
+        messageType,
+        replyToId,
         isEncrypted: true,
         encryptionVersion: 1,
         senderDeviceId: enc.senderDeviceId,
         encryptedEnvelopes: enc.envelopes,
+        attachmentToken: uploadedFile.attachmentToken,
       });
     } else {
       const memberIds = (participantsByConversation[convId] ?? [])
@@ -1902,20 +1908,33 @@ const ChatLayout = () => {
         memberIds,
         mediaPayload
       );
-      await sendMessage(convId, {
+      if (enc.distributionEnvelopes && enc.distributionEnvelopes.length > 0) {
+        await sendMessage(convId, {
+          content: "[Encrypted group key]",
+          messageType: "text",
+          isEncrypted: true,
+          encryptionVersion: 1,
+          senderDeviceId: enc.senderDeviceId,
+          encryptedEnvelopes: enc.distributionEnvelopes,
+        });
+      }
+      sentMessage = await sendMessage(convId, {
         content: "[Encrypted attachment]",
-        messageType: "text",
-        replyToId: uploaded.id,
+        messageType,
+        replyToId,
         isEncrypted: true,
         encryptionVersion: 1,
         senderDeviceId: enc.senderDeviceId,
         encryptedEnvelopes: enc.envelopes,
+        attachmentToken: uploadedFile.attachmentToken,
       });
     }
 
+    onProgress?.(100);
+
     const hydrated: Message = {
-      ...uploaded,
-      content: draft.fileName,
+      ...sentMessage,
+      content: caption,
       isEncrypted: true,
       encryptedMedia: mediaDescriptor,
     };
@@ -1929,7 +1948,7 @@ const ChatLayout = () => {
         c.id === convId
           ? {
               ...c,
-              lastMessage: `🔒 ${draft.fileName}`,
+              lastMessage: caption ? `🔒 ${caption}` : `🔒 ${draft.fileName}`,
               lastMessageAt: hydrated.createdAt,
             }
           : c

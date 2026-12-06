@@ -38,7 +38,7 @@ import {
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 const TYPING_TIMEOUT_MS = 1500;
-const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
 const EMOJI_GROUPS = [
   {
     label: "Smileys",
@@ -84,7 +84,7 @@ const ChatMessageInput = ({
   const [pickerTab, setPickerTab] = useState<"emoji" | "stickers">("emoji");
   const [attachmentDraft, setAttachmentDraft] =
     useState<AttachmentDraftState | null>(null);
-  const [preserveOriginalQuality, setPreserveOriginalQuality] = useState(false);
+  const [preserveOriginalQuality, setPreserveOriginalQuality] = useState(true);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
@@ -284,7 +284,7 @@ const ChatMessageInput = ({
     if (!file) return;
 
     if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
-      setComposerNotice("File exceeds the 10 MB upload limit.");
+      setComposerNotice("File exceeds the 25 MB upload limit.");
       return;
     }
 
@@ -312,6 +312,7 @@ const ChatMessageInput = ({
     setUploadProgress(5);
     setComposerNotice(null);
     try {
+      const caption = message.trim() || undefined;
       let payload: AttachmentDraftPayload;
       if (attachmentDraft.isImage) {
         const processed = await compressImageIfNeeded(
@@ -322,16 +323,21 @@ const ChatMessageInput = ({
           file: processed.blob,
           fileName: processed.fileName,
           mimeType: processed.mimeType,
+          caption,
         };
       } else {
         payload = {
           file: attachmentDraft.file,
           fileName: attachmentDraft.file.name,
           mimeType: attachmentDraft.file.type || "application/octet-stream",
+          caption,
         };
       }
       await onSendAttachment(payload, (pct) => setUploadProgress(pct));
       clearAttachmentDraft();
+      if (caption) {
+        handleChange("");
+      }
     } catch (err) {
       setComposerNotice(
         err instanceof Error ? err.message : "Failed to upload attachment"

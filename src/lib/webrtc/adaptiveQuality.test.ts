@@ -161,9 +161,9 @@ describe("Adaptive WebRTC Video Quality System", () => {
       availableOutgoingBitrateBps: 3_500_000,
     };
 
-    // Upgrade to 1080p requires 4 consecutive clean samples
+    // Upgrade to 1080p requires 3 consecutive clean samples
     let t = 20_000;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const res = controller.update(goodMetrics, (t += 2000));
       assert.equal(res.changed, false);
       assert.equal(res.profile.level, "very_good");
@@ -206,9 +206,9 @@ describe("Adaptive WebRTC Video Quality System", () => {
     assert.equal(duringCooldown.changed, false);
     assert.equal(duringCooldown.profile.level, "critical");
 
-    // After cooldown + 4 clean samples, recovers one step to weak
+    // After cooldown + 3 clean samples, recovers one step to weak
     t += 12_000;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       assert.equal(controller.update(goodMetrics, (t += 2000)).changed, false);
     }
     const recovered = controller.update(goodMetrics, (t += 2000));
@@ -302,7 +302,7 @@ describe("Adaptive WebRTC Video Quality System", () => {
           encodings: Array<{ maxBitrate: number; maxFramerate: number }>;
         }
       ).encodings[0].maxBitrate,
-      350_000
+      getProfileByLevel("medium").maxBitrateBps
     );
     assert.equal(
       (
@@ -312,7 +312,15 @@ describe("Adaptive WebRTC Video Quality System", () => {
       ).encodings[0].maxFramerate,
       24
     );
-    assert.ok(constrainedValues);
+    assert.equal(
+      (
+        videoSetParams as unknown as {
+          degradationPreference?: string;
+        }
+      ).degradationPreference,
+      "maintain-resolution"
+    );
+    assert.equal(constrainedValues, null);
     assert.equal(fakeVideoTrack.enabled, true);
 
     // Apply critical (audio-only fallback)

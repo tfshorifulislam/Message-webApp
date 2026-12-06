@@ -29,7 +29,7 @@ function getCookieValue(name: string): string | null {
   return null;
 }
 
-function getCsrfToken(): string | null {
+export function getCsrfToken(): string | null {
   return getCookieValue(CSRF_COOKIE_NAME) || cachedCsrfToken;
 }
 

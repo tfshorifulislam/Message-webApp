@@ -850,6 +850,8 @@ const ChatMessageList = ({
                       <MessageAttachmentView
                         attachment={message.attachment}
                         encryptedMedia={message.encryptedMedia}
+                        isEncrypted={Boolean(message.isEncrypted)}
+                        decryptionError={message.decryptionError}
                         localPreviewUrl={message.localPreviewUrl}
                         isImage={
                           message.messageType === "image" ||
