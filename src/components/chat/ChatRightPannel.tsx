@@ -13,7 +13,9 @@ import {
   LogOut,
   Lock,
   Menu,
+  MessageSquare,
   Moon,
+  Plus,
   Settings,
   SquarePen,
   Star,
@@ -24,6 +26,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -315,24 +318,136 @@ const ChatRightPannel = ({
 
   return (
     <>
-      <aside className="relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl bg-white text-sidebar-foreground shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] dark:bg-sidebar dark:shadow-none dark:ring-white/10 md:w-[350px] lg:w-[372px]">
-        {/* Header: Hamburger button | Search bar */}
-        <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-2.5">
+      <aside className="relative flex h-full w-full min-w-0 flex-row overflow-hidden rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.08)] ring-1 ring-black/[0.08] dark:shadow-none dark:ring-white/10 md:w-[350px] lg:w-[372px]">
+        {/* Discord-style Far-Left Icon Rail */}
+        <nav
+          aria-label="Primary workspace navigation"
+          className="flex w-[64px] shrink-0 flex-col items-center gap-2 bg-[#e3e5e8] py-3 dark:bg-[#1e1f22]"
+        >
+          {/* Chats / Home */}
+          <div className="relative flex w-full items-center justify-center">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute left-0 w-1 rounded-r-full bg-[#060607] transition-all duration-150 dark:bg-white",
+                !isStatusActive ? "h-9 opacity-100" : "h-0 opacity-0"
+              )}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("all");
+                searchInputRef.current?.focus();
+              }}
+              aria-label="Chats"
+              title="Chats"
+              className={cn(
+                "relative flex size-11 cursor-pointer items-center justify-center transition-all duration-150",
+                !isStatusActive
+                  ? "rounded-[14px] bg-primary text-primary-foreground shadow-xs"
+                  : "rounded-[22px] bg-white text-[#313338] hover:rounded-[14px] hover:bg-primary hover:text-primary-foreground dark:bg-[#313338] dark:text-[#dbdee1] dark:hover:bg-primary dark:hover:text-primary-foreground"
+              )}
+            >
+              <MessageSquare className="size-5" />
+              {unreadChats.length > 0 && (
+                <span className="absolute -bottom-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-white ring-2 ring-[#e3e5e8] dark:ring-[#1e1f22]">
+                  {unreadChats.length > 99 ? "99+" : unreadChats.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="my-0.5 h-[2px] w-8 rounded-full bg-black/[0.08] dark:bg-white/[0.08]" />
+
+          {/* Status */}
+          <div className="relative flex w-full items-center justify-center">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute left-0 w-1 rounded-r-full bg-[#060607] transition-all duration-150 dark:bg-white",
+                isStatusActive ? "h-9 opacity-100" : "h-0 opacity-0"
+              )}
+            />
+            {onOpenStatus ? (
+              <button
+                type="button"
+                onClick={onOpenStatus}
+                aria-label="Status"
+                aria-pressed={isStatusActive}
+                title="Status"
+                className={cn(
+                  "flex size-11 cursor-pointer items-center justify-center transition-all duration-150",
+                  isStatusActive
+                    ? "rounded-[14px] bg-primary text-primary-foreground shadow-xs"
+                    : "rounded-[22px] bg-white text-[#313338] hover:rounded-[14px] hover:bg-primary hover:text-primary-foreground dark:bg-[#313338] dark:text-[#dbdee1] dark:hover:bg-primary dark:hover:text-primary-foreground"
+                )}
+              >
+                <CircleDot className="size-5" />
+              </button>
+            ) : (
+              <Link
+                href="/status"
+                aria-label="Status"
+                title="Status"
+                className="flex size-11 items-center justify-center rounded-[22px] bg-white text-[#313338] transition-all duration-150 hover:rounded-[14px] hover:bg-primary hover:text-primary-foreground dark:bg-[#313338] dark:text-[#dbdee1] dark:hover:bg-primary dark:hover:text-primary-foreground"
+              >
+                <CircleDot className="size-5" />
+              </Link>
+            )}
+          </div>
+
+          {/* Contacts */}
+          <button
+            type="button"
+            onClick={onNewChat}
+            aria-label="Contacts"
+            title="Contacts"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-[22px] bg-white text-[#313338] transition-all duration-150 hover:rounded-[14px] hover:bg-primary hover:text-primary-foreground dark:bg-[#313338] dark:text-[#dbdee1] dark:hover:bg-primary dark:hover:text-primary-foreground"
+          >
+            <Contact className="size-5" />
+          </button>
+
+          {/* New Group */}
+          <button
+            type="button"
+            onClick={onNewGroup}
+            aria-label="New group"
+            title="New group"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-[22px] bg-white text-[#313338] transition-all duration-150 hover:rounded-[14px] hover:bg-primary hover:text-primary-foreground dark:bg-[#313338] dark:text-[#dbdee1] dark:hover:bg-primary dark:hover:text-primary-foreground"
+          >
+            <Users className="size-5" />
+          </button>
+
+          {onOpenStarredMessages && (
+            <button
+              type="button"
+              onClick={onOpenStarredMessages}
+              aria-label="Starred messages"
+              title="Starred messages"
+              className="flex size-11 cursor-pointer items-center justify-center rounded-[22px] bg-white text-[#313338] transition-all duration-150 hover:rounded-[14px] hover:bg-primary hover:text-primary-foreground dark:bg-[#313338] dark:text-[#dbdee1] dark:hover:bg-primary dark:hover:text-primary-foreground"
+            >
+              <Star className="size-5" />
+            </button>
+          )}
+
+          <div className="flex-1" />
+
+          {/* Overflow Account Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-9 shrink-0 cursor-pointer rounded-full text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+                  className="size-10 cursor-pointer rounded-full text-[#4e5058] hover:bg-black/[0.06] hover:text-[#060607] dark:text-[#949ba4] dark:hover:bg-[#35373c] dark:hover:text-white"
                   aria-label="Open menu"
                   title="Menu"
                 />
               }
             >
-              <Menu className="size-[18px]" />
+              <Menu className="size-5" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" sideOffset={6} className="w-60">
+            <DropdownMenuContent align="start" side="right" sideOffset={8} className="w-60">
               <DropdownMenuLabel className="p-0 text-sm font-normal normal-case tracking-normal text-foreground">
                 <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
                   <Avatar className="size-9">
@@ -428,52 +543,46 @@ const ChatRightPannel = ({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+        </nav>
 
-          <ChatSearch
-            value={searchQuery}
-            onChange={onSearchChange}
-            placeholder="Search or start a new chat"
-            inputRef={searchInputRef}
-            className="w-auto min-w-0 flex-1"
-          />
+        {/* Discord-style Channel / DM Column */}
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col transition-colors",
+            isStatusActive
+              ? "bg-background text-foreground"
+              : "bg-[#f2f3f5] text-[#313338] dark:bg-[#2b2d31] dark:text-[#dbdee1]"
+          )}
+        >
+          {/* Top Search Header */}
+          <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-black/[0.07] px-2.5 dark:border-[#1e1f22]">
+            <ChatSearch
+              value={searchQuery}
+              onChange={onSearchChange}
+              placeholder="Find or start a conversation"
+              inputRef={searchInputRef}
+              className="w-full"
+            />
+          </div>
 
-          {onOpenStatus ? (
+          {/* Direct Messages Section Header */}
+          <div className="flex shrink-0 items-center justify-between px-3 pt-2.5 pb-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5c5e66] dark:text-[#949ba4]">
+              Direct Messages
+            </span>
             <button
               type="button"
-              onClick={onOpenStatus}
-              aria-label="Open Status feed"
-              aria-pressed={isStatusActive}
-              title="View and create Status posts"
-              className={cn(
-                "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors",
-                isStatusActive
-                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                  : "border-border/70 bg-[#f0f2f5] text-foreground hover:bg-[#e5e8ec] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
-              )}
+              onClick={onNewChat}
+              aria-label="New message"
+              title="New message"
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-[#5c5e66] transition-colors hover:bg-black/[0.06] hover:text-[#060607] dark:text-[#949ba4] dark:hover:bg-[#35373c] dark:hover:text-white"
             >
-              <CircleDot
-                className={cn(
-                  "size-3.5",
-                  isStatusActive ? "text-primary-foreground" : "text-primary"
-                )}
-              />
-              <span>Status</span>
+              <Plus className="size-3.5" />
             </button>
-          ) : (
-            <Link
-              href="/status"
-              aria-label="Open Status feed"
-              title="View and create Status posts"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-[#f0f2f5] px-3 text-xs font-semibold text-foreground transition-colors hover:bg-[#e5e8ec] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
-            >
-              <CircleDot className="size-3.5 text-primary" />
-              <span>Status</span>
-            </Link>
-          )}
-        </div>
+          </div>
 
-        {/* WhatsApp-Inspired Filter Pills */}
-        <div className="custom-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/50 px-3 pb-2">
+          {/* Filter Pills */}
+          <div className="custom-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-b border-black/[0.06] px-2.5 pb-2 dark:border-[#1e1f22]">
           {[
             { id: "all" as const, label: "All", count: 0 },
             { id: "unread" as const, label: "Unread", count: unreadChats.length },
@@ -529,7 +638,7 @@ const ChatRightPannel = ({
         </div>
 
         {/* Conversation list */}
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-1.5 pt-1 pb-20">
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pt-1.5 pb-2">
           <ChatConversationList
             chats={visibleChats}
             currentUserId={currentUser.id}
@@ -563,17 +672,85 @@ const ChatRightPannel = ({
           />
         </div>
 
-        {/* Floating Compose Button */}
-        <Button
-          type="button"
-          size="icon"
-          onClick={onNewChat}
-          aria-label="New message"
-          title="New message"
-          className="absolute bottom-4 right-4 z-10 size-12 cursor-pointer rounded-full bg-primary text-primary-foreground shadow-md shadow-black/10 ring-1 ring-black/[0.06] transition-all duration-150 hover:scale-105 hover:shadow-lg active:scale-95"
-        >
-          <SquarePen className="size-5" />
-        </Button>
+        {/* Discord-style Bottom User Profile Bar */}
+        <div className="flex h-[54px] shrink-0 items-center justify-between gap-1.5 border-t border-black/[0.06] bg-[#ebedef] px-2 dark:border-[#1e1f22] dark:bg-[#232428]">
+          <button
+            type="button"
+            onClick={openProfile}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-black/[0.06] dark:hover:bg-[#35373c]"
+            aria-label="Open profile"
+          >
+            <div className="relative shrink-0">
+              <Avatar className="size-8">
+                <AvatarImage
+                  src={currentUser.avatarUrl ?? undefined}
+                  alt={currentUser.name}
+                />
+                <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
+                  {currentUser.name.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-[#ebedef] dark:ring-[#232428]"
+              />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold leading-tight text-[#060607] dark:text-white">
+                {currentUser.name}
+              </p>
+              <p className="truncate text-[11px] leading-tight text-[#5c5e66] dark:text-[#949ba4]">
+                @{currentUser.username}
+              </p>
+            </div>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={toggleSoundsMuted}
+              aria-label={soundsMuted ? "Unmute sounds" : "Mute sounds"}
+              title={soundsMuted ? "Unmute sounds" : "Mute sounds"}
+              className="size-8 cursor-pointer rounded-md text-[#4e5058] hover:bg-black/[0.06] hover:text-[#060607] dark:text-[#b5bac1] dark:hover:bg-[#35373c] dark:hover:text-white"
+            >
+              {soundsMuted ? (
+                <BellOff className="size-4 text-destructive" />
+              ) : (
+                <Bell className="size-4" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={toggleTheme}
+              aria-label={resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
+              title={resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
+              className="size-8 cursor-pointer rounded-md text-[#4e5058] hover:bg-black/[0.06] hover:text-[#060607] dark:text-[#b5bac1] dark:hover:bg-[#35373c] dark:hover:text-white"
+            >
+              {resolvedTheme === "dark" ? (
+                <Sun className="size-4" />
+              ) : (
+                <Moon className="size-4" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={onOpenSettings ? onOpenSettings : openProfile}
+              aria-label="Privacy & Settings"
+              title="Privacy & Settings"
+              className="size-8 cursor-pointer rounded-md text-[#4e5058] hover:bg-black/[0.06] hover:text-[#060607] dark:text-[#b5bac1] dark:hover:bg-[#35373c] dark:hover:text-white"
+            >
+              <Settings className="size-4" />
+            </Button>
+          </div>
+        </div>
+        </div>
 
       </aside>
 

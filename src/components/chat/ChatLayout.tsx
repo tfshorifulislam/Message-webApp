@@ -2267,7 +2267,11 @@ const ChatLayout = ({
         </div>
       )}
 
-      <div className="chat-wallpaper flex min-h-0 flex-1 overflow-hidden">
+      <div
+        className={`${
+          statusActive && !selectedChat ? "bg-background" : "chat-wallpaper"
+        } flex min-h-0 flex-1 overflow-hidden`}
+      >
         {/* Floating Left Sidebar: full-width on mobile when no chat/status selected, hidden on mobile when chat or status is open */}
         <div
           className={`${

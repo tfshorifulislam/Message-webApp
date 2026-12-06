@@ -38,8 +38,11 @@ import { cn } from "@/lib/utils";
 const MAX_STATUS_IMAGE_BYTES = 10 * 1024 * 1024;
 const PAGE_SIZE = 10;
 
+const STATUS_CARD_CLASS =
+  "rounded-2xl border border-border bg-card text-card-foreground ring-0";
+
 const STATUS_STAGE_CLASS =
-  "relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-border/60";
+  "relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-border";
 
 const STATUS_BG_COLORS = [
   { hex: "#273a48", label: "Callink Slate" },
@@ -81,10 +84,10 @@ function TextStatusStage({
   const len = trimmed.length;
   const textSizeClass =
     len <= 80
-      ? "text-xl font-semibold leading-snug sm:text-2xl"
+      ? "text-2xl font-semibold leading-[1.45] sm:text-[30px]"
       : len <= 220
-        ? "text-base font-medium leading-relaxed sm:text-lg"
-        : "text-sm font-normal leading-relaxed sm:text-[15px]";
+        ? "text-xl font-medium leading-[1.5] sm:text-2xl"
+        : "text-base font-normal leading-[1.6] sm:text-lg";
 
   const customStyle = backgroundColor
     ? {
@@ -98,14 +101,14 @@ function TextStatusStage({
       className={cn(
         STATUS_STAGE_CLASS,
         "flex items-center justify-center p-6 text-center transition-colors duration-200 sm:p-10",
-        !backgroundColor && "bg-muted/60 text-foreground"
+        !backgroundColor && "bg-muted/50 text-foreground"
       )}
       style={customStyle}
     >
-      <div className="flex max-h-full w-full items-center justify-center overflow-y-auto">
+      <div className="flex max-h-full w-full min-w-0 items-center justify-center overflow-x-hidden overflow-y-auto">
         <p
           className={cn(
-            "my-auto max-w-[42ch] whitespace-pre-wrap break-words",
+            "my-auto w-full min-w-0 whitespace-normal break-normal [overflow-wrap:anywhere]",
             textSizeClass
           )}
         >
@@ -130,21 +133,16 @@ function formatFeedTime(iso: string): string {
 
 function StatusPostSkeleton() {
   return (
-    <Card className="[overflow-anchor:none]">
-      <CardContent className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-10 rounded-full" />
-            <div className="space-y-1.5">
-              <Skeleton className="h-3.5 w-32 rounded-full" />
-              <Skeleton className="h-3 w-24 rounded-full" />
-            </div>
-          </div>
-          <Skeleton className="h-8 w-16 rounded-full" />
+    <div className="flex w-full gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground [overflow-anchor:none]">
+      <Skeleton className="size-10 shrink-0 rounded-full" />
+      <div className="min-w-0 flex-1 space-y-2.5 pt-0.5">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-3.5 w-28 rounded-full" />
+          <Skeleton className="h-3 w-20 rounded-full" />
         </div>
         <Skeleton className="aspect-[16/10] w-full rounded-xl" />
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -173,102 +171,76 @@ const StatusPostRow = memo(function StatusPostRow({
       : null;
 
   return (
-    <Card className="[contain:layout_style]">
-      <CardContent className="space-y-3.5">
-        {/* Facebook-style Post Header */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar className="size-10 shrink-0 ring-1 ring-border">
-              <AvatarImage
-                src={status.author.avatarUrl ?? undefined}
-                alt={status.author.name}
-              />
-              <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
-                {status.author.name.slice(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
+    <article className="flex w-full gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground transition-colors hover:bg-card/90 [contain:layout_style]">
+      <Avatar className="size-10 shrink-0 ring-1 ring-border">
+        <AvatarImage
+          src={status.author.avatarUrl ?? undefined}
+          alt={status.author.name}
+        />
+        <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
+          {status.author.name.slice(0, 2).toUpperCase()}
+        </AvatarFallback>
+      </Avatar>
 
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">
-                {status.author.name}
-              </p>
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="truncate">@{status.author.username}</span>
-                <span>·</span>
-                <time
-                  dateTime={status.createdAt}
-                  title={new Date(status.createdAt).toLocaleString()}
-                  className="shrink-0"
-                >
-                  {formatFeedTime(status.createdAt)}
-                </time>
-              </div>
-            </div>
+      <div className="min-w-0 flex-1">
+        {/* Compact X-style Author Row */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className="truncate text-[15px] font-bold text-foreground">
+              {status.author.name}
+            </span>
+            <span className="truncate text-sm text-muted-foreground">
+              @{status.author.username}
+            </span>
+            <span className="text-sm text-muted-foreground">·</span>
+            <time
+              dateTime={status.createdAt}
+              title={new Date(status.createdAt).toLocaleString()}
+              className="shrink-0 text-sm text-muted-foreground"
+            >
+              {formatFeedTime(status.createdAt)}
+            </time>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {!isMine &&
-              (onOpenChat ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={isOpeningChat}
-                  onClick={() => onOpenChat(status.id, status.author)}
-                  aria-label={`Chat with ${status.author.name}`}
-                  className="h-8 cursor-pointer rounded-full px-3 text-xs font-medium"
-                >
-                  {isOpeningChat ? (
-                    <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                  ) : (
-                    <MessageCircle className="mr-1.5 size-3.5 text-primary" />
-                  )}
-                  Chat
-                </Button>
+          {isMine && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={isDeleting}
+              onClick={() => onDelete(status.id)}
+              aria-label="Delete status"
+              title="Delete status"
+              className="size-7 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            >
+              {isDeleting ? (
+                <Loader2 className="size-3.5 animate-spin" />
               ) : (
-                <Link
-                  href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
-                  aria-label={`Chat with ${status.author.name}`}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                >
-                  <MessageCircle className="size-3.5 text-primary" />
-                  <span>Chat</span>
-                </Link>
-              ))}
-
-            {isMine && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={isDeleting}
-                onClick={() => onDelete(status.id)}
-                aria-label="Delete status"
-                title="Delete status"
-                className="size-8 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              >
-                {isDeleting ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Trash2 className="size-4" />
-                )}
-              </Button>
-            )}
-          </div>
+                <Trash2 className="size-3.5" />
+              )}
+            </Button>
+          )}
         </div>
 
-        <Separator className="opacity-60" />
-
-        {/* Unified Fixed-Aspect Status Display */}
+        {/* Text Status — fixed display dimensions, centered wrapping typography */}
         {status.type === "text" && status.textContent && (
-          <TextStatusStage
-            text={status.textContent}
-            backgroundColor={status.backgroundColor}
-          />
+          <div className="mt-2.5">
+            <TextStatusStage
+              text={status.textContent}
+              backgroundColor={status.backgroundColor}
+            />
+          </div>
         )}
 
+        {/* Image Status — directly in timeline with rounded corners */}
         {status.type === "image" && (
-          <div className="space-y-2.5">
+          <div className="mt-1 space-y-2.5">
+            {status.textContent && (
+              <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55] text-foreground">
+                {status.textContent}
+              </p>
+            )}
+
             {resolvedImageUrl && !imgFailed ? (
               <button
                 type="button"
@@ -279,9 +251,8 @@ const StatusPostRow = memo(function StatusPostRow({
                   )
                 }
                 className={cn(
-                  STATUS_STAGE_CLASS,
-                  "block cursor-zoom-in bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  !imgLoaded && "animate-pulse"
+                  "relative inline-block max-w-full cursor-zoom-in overflow-hidden rounded-2xl border border-border bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  !imgLoaded && "min-h-44 min-w-64 animate-pulse"
                 )}
                 aria-label="View full image"
               >
@@ -294,32 +265,52 @@ const StatusPostRow = memo(function StatusPostRow({
                   onLoad={() => setImgLoaded(true)}
                   onError={() => setImgFailed(true)}
                   className={cn(
-                    "h-full w-full object-contain transition-opacity duration-200",
+                    "block max-h-[480px] w-auto max-w-full object-contain transition-opacity duration-200",
                     imgLoaded ? "opacity-100" : "opacity-0"
                   )}
                 />
               </button>
             ) : (
-              <div
-                className={cn(
-                  STATUS_STAGE_CLASS,
-                  "flex items-center justify-center gap-2 bg-muted/40 text-xs text-muted-foreground"
-                )}
-              >
+              <div className="flex h-36 max-w-sm items-center justify-center gap-2 rounded-2xl border border-border bg-muted/30 text-xs text-muted-foreground">
                 <AlertCircle className="size-4" />
                 <span>Unable to load image</span>
               </div>
             )}
+          </div>
+        )}
 
-            {status.textContent && (
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-                {status.textContent}
-              </p>
+        {/* Subtle X-style Primary Chat Action */}
+        {!isMine && (
+          <div className="-ml-2 mt-2 flex items-center">
+            {onOpenChat ? (
+              <button
+                type="button"
+                disabled={isOpeningChat}
+                onClick={() => onOpenChat(status.id, status.author)}
+                aria-label={`Chat with ${status.author.name}`}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground disabled:opacity-60"
+              >
+                {isOpeningChat ? (
+                  <Loader2 className="size-4 animate-spin text-primary" />
+                ) : (
+                  <MessageCircle className="size-4" />
+                )}
+                <span>Chat</span>
+              </button>
+            ) : (
+              <Link
+                href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
+                aria-label={`Chat with ${status.author.name}`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground"
+              >
+                <MessageCircle className="size-4" />
+                <span>Chat</span>
+              </Link>
             )}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </article>
   );
 });
 
@@ -558,33 +549,39 @@ export default function StatusFeed({
   const canPost = Boolean(hasTypedText || imageFile) && !posting;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-background/70 text-foreground backdrop-blur-xs">
-      {/* Top Feed Header */}
-      <header className="shrink-0 border-b border-border bg-card/90 px-4 py-3 backdrop-blur-md sm:px-6">
-        <div className="mx-auto flex w-full max-w-[680px] items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+    <div
+      ref={scrollContainerRef}
+      className="custom-scrollbar h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-transparent text-foreground [overflow-anchor:auto]"
+    >
+      {/* Full-Height Feed Column with Left & Right Borders */}
+      <div
+        className="mx-auto min-h-full w-full max-w-[680px]"
+        style={{
+          borderLeft:
+            "1px solid color-mix(in srgb, var(--foreground) 18%, transparent)",
+          borderRight:
+            "1px solid color-mix(in srgb, var(--foreground) 18%, transparent)",
+        }}
+      >
+        {/* Sticky Header & Composer Section */}
+        <div className="sticky top-0 z-20">
+          {/* X-style Minimalist Tab Navigation Header */}
+          <div className="flex items-stretch border-b border-foreground/15 bg-card">
             {onBack && (
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="icon-sm"
                 onClick={onBack}
                 aria-label="Back to chats"
-                className="-ml-1.5 size-8 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:hidden"
+                className="flex w-11 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground md:hidden"
               >
                 <ArrowLeft className="size-4" />
-              </Button>
+              </button>
             )}
-            <h1 className="text-lg font-bold tracking-tight text-foreground">
-              Status
-            </h1>
-          </div>
 
-          <div className="flex items-center gap-2">
             <div
               role="tablist"
               aria-label="Status feed filter"
-              className="inline-flex items-center rounded-full bg-muted p-0.5"
+              className="grid flex-1 grid-cols-2"
             >
               <button
                 type="button"
@@ -592,55 +589,60 @@ export default function StatusFeed({
                 aria-selected={!onlyMine}
                 onClick={() => setOnlyMine(false)}
                 className={cn(
-                  "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                  "relative flex h-12 cursor-pointer items-center justify-center text-sm transition-colors duration-150 hover:bg-foreground/[0.04]",
                   !onlyMine
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "font-bold text-foreground"
+                    : "font-medium text-muted-foreground hover:text-foreground"
                 )}
               >
-                All
+                <span>All</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute bottom-0 left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-[#1d9bf0] transition-all duration-200",
+                    !onlyMine ? "w-14 opacity-100" : "w-0 opacity-0"
+                  )}
+                />
               </button>
+
               <button
                 type="button"
                 role="tab"
                 aria-selected={onlyMine}
                 onClick={() => setOnlyMine(true)}
                 className={cn(
-                  "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                  "relative flex h-12 cursor-pointer items-center justify-center text-sm transition-colors duration-150 hover:bg-foreground/[0.04]",
                   onlyMine
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "font-bold text-foreground"
+                    : "font-medium text-muted-foreground hover:text-foreground"
                 )}
               >
-                My Status
+                <span>My Status</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute bottom-0 left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-[#1d9bf0] transition-all duration-200",
+                    onlyMine ? "w-16 opacity-100" : "w-0 opacity-0"
+                  )}
+                />
               </button>
             </div>
 
-            <Button
+            <button
               type="button"
-              variant="ghost"
-              size="icon-sm"
               onClick={() => void loadInitial()}
               aria-label="Refresh statuses"
               title="Refresh"
-              className="size-8 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              className="flex w-11 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
             >
               <RefreshCw
                 className={cn("size-4", isLoading && "animate-spin")}
               />
-            </Button>
+            </button>
           </div>
-        </div>
-      </header>
 
-      {/* Scrollable Facebook-style News Feed */}
-      <div
-        ref={scrollContainerRef}
-        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:auto]"
-      >
-        <div className="mx-auto w-full max-w-[680px] space-y-4 px-3 py-4 sm:px-4 sm:py-6">
-          {/* Facebook-style Status Composer Card */}
-          <Card>
+          {/* Continuous Status Composer */}
+          <Card className="rounded-none border-0 border-b border-foreground/15 bg-card shadow-none ring-0">
             <CardContent>
               <form onSubmit={handlePublish} className="space-y-3">
                 <div className="flex items-start gap-3">
@@ -847,43 +849,42 @@ export default function StatusFeed({
               </form>
             </CardContent>
           </Card>
+        </div>
 
-          {/* Feed States */}
+        {/* Status Post List (normal flow, spaced vertically, full width) */}
+        <div className="pt-3 pb-6">
           {isLoading ? (
-            <div className="space-y-4">
+            <div className="space-y-3">
+              <StatusPostSkeleton />
               <StatusPostSkeleton />
               <StatusPostSkeleton />
             </div>
           ) : error ? (
-            <Card>
-              <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-                <AlertCircle className="size-6 text-destructive" />
-                <p className="text-sm font-medium text-foreground">{error}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void loadInitial()}
-                  className="cursor-pointer rounded-full"
-                >
-                  Try again
-                </Button>
-              </CardContent>
-            </Card>
+            <div className="flex flex-col items-center justify-center gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-12 text-center text-card-foreground">
+              <AlertCircle className="size-6 text-destructive" />
+              <p className="text-sm font-medium text-foreground">{error}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void loadInitial()}
+                className="cursor-pointer rounded-full"
+              >
+                Try again
+              </Button>
+            </div>
           ) : items.length === 0 ? (
-            <Card>
-              <CardContent className="flex flex-col items-center justify-center gap-2 py-14 text-center">
-                <p className="text-base font-semibold text-foreground">
-                  {onlyMine ? "No Status posts from you yet" : "No Status posts yet"}
-                </p>
-                <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                  Share a thought or photo above. Public Status posts stay
-                  visible for 24 hours.
-                </p>
-              </CardContent>
-            </Card>
+            <div className="flex flex-col items-center justify-center gap-2 rounded-none border-y border-foreground/15 bg-card px-4 py-14 text-center text-card-foreground">
+              <p className="text-base font-semibold text-foreground">
+                {onlyMine ? "No Status posts from you yet" : "No Status posts yet"}
+              </p>
+              <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                Share a thought or photo above. Public Status posts stay
+                visible for 24 hours.
+              </p>
+            </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {items.map((status) => (
                 <StatusPostRow
                   key={status.id}
@@ -898,18 +899,12 @@ export default function StatusFeed({
               ))}
 
               {isLoadingMore && (
-                <div className="space-y-4 [overflow-anchor:none]">
+                <div className="[overflow-anchor:none]">
                   <StatusPostSkeleton />
                 </div>
               )}
 
               <div ref={sentinelRef} className="h-4 [overflow-anchor:none]" />
-
-              {!hasMore && items.length > 0 && (
-                <p className="py-4 text-center text-xs text-muted-foreground">
-                  You&apos;re all caught up
-                </p>
-              )}
             </div>
           )}
         </div>
