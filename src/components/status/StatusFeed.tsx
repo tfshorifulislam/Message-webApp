@@ -171,36 +171,66 @@ const StatusPostRow = memo(function StatusPostRow({
       : null;
 
   return (
-    <article className="flex w-full gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground transition-colors hover:bg-card/90 [contain:layout_style]">
-      <Avatar className="size-10 shrink-0 ring-1 ring-border">
-        <AvatarImage
-          src={status.author.avatarUrl ?? undefined}
-          alt={status.author.name}
-        />
-        <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
-          {status.author.name.slice(0, 2).toUpperCase()}
-        </AvatarFallback>
-      </Avatar>
+    <article className="flex w-full flex-col gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground transition-colors hover:bg-card/90 [contain:layout_style]">
+      {/* Author Header Row */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar className="size-10 shrink-0 ring-1 ring-border">
+            <AvatarImage
+              src={status.author.avatarUrl ?? undefined}
+              alt={status.author.name}
+            />
+            <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
+              {status.author.name.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
 
-      <div className="min-w-0 flex-1">
-        {/* Compact X-style Author Row */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-            <span className="truncate text-[15px] font-bold text-foreground">
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-bold leading-tight text-foreground">
               {status.author.name}
-            </span>
-            <span className="truncate text-sm text-muted-foreground">
-              @{status.author.username}
-            </span>
-            <span className="text-sm text-muted-foreground">·</span>
-            <time
-              dateTime={status.createdAt}
-              title={new Date(status.createdAt).toLocaleString()}
-              className="shrink-0 text-sm text-muted-foreground"
-            >
-              {formatFeedTime(status.createdAt)}
-            </time>
+            </p>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="truncate">@{status.author.username}</span>
+              <span className="shrink-0 text-muted-foreground/60">·</span>
+              <time
+                dateTime={status.createdAt}
+                title={new Date(status.createdAt).toLocaleString()}
+                className="shrink-0"
+              >
+                {formatFeedTime(status.createdAt)}
+              </time>
+            </div>
           </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!isMine &&
+            (onOpenChat ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={isOpeningChat}
+                onClick={() => onOpenChat(status.id, status.author)}
+                aria-label={`Chat with ${status.author.name}`}
+                className="h-8 cursor-pointer rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90 disabled:opacity-60"
+              >
+                {isOpeningChat ? (
+                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                ) : (
+                  <MessageCircle className="mr-1.5 size-3.5" />
+                )}
+                Chat
+              </Button>
+            ) : (
+              <Link
+                href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
+                aria-label={`Chat with ${status.author.name}`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                <MessageCircle className="size-3.5" />
+                <span>Chat</span>
+              </Link>
+            ))}
 
           {isMine && (
             <Button
@@ -211,7 +241,7 @@ const StatusPostRow = memo(function StatusPostRow({
               onClick={() => onDelete(status.id)}
               aria-label="Delete status"
               title="Delete status"
-              className="size-7 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              className="size-8 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             >
               {isDeleting ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -221,95 +251,62 @@ const StatusPostRow = memo(function StatusPostRow({
             </Button>
           )}
         </div>
-
-        {/* Text Status — fixed display dimensions, centered wrapping typography */}
-        {status.type === "text" && status.textContent && (
-          <div className="mt-2.5">
-            <TextStatusStage
-              text={status.textContent}
-              backgroundColor={status.backgroundColor}
-            />
-          </div>
-        )}
-
-        {/* Image Status — directly in timeline with rounded corners */}
-        {status.type === "image" && (
-          <div className="mt-1 space-y-2.5">
-            {status.textContent && (
-              <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55] text-foreground">
-                {status.textContent}
-              </p>
-            )}
-
-            {resolvedImageUrl && !imgFailed ? (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenImage(
-                    resolvedImageUrl,
-                    status.textContent || `${status.author.name}'s status`
-                  )
-                }
-                className={cn(
-                  "relative inline-block max-w-full cursor-zoom-in overflow-hidden rounded-2xl border border-border bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  !imgLoaded && "min-h-44 min-w-64 animate-pulse"
-                )}
-                aria-label="View full image"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={resolvedImageUrl}
-                  alt={status.textContent || `${status.author.name}'s status`}
-                  loading="lazy"
-                  decoding="async"
-                  onLoad={() => setImgLoaded(true)}
-                  onError={() => setImgFailed(true)}
-                  className={cn(
-                    "block max-h-[480px] w-auto max-w-full object-contain transition-opacity duration-200",
-                    imgLoaded ? "opacity-100" : "opacity-0"
-                  )}
-                />
-              </button>
-            ) : (
-              <div className="flex h-36 max-w-sm items-center justify-center gap-2 rounded-2xl border border-border bg-muted/30 text-xs text-muted-foreground">
-                <AlertCircle className="size-4" />
-                <span>Unable to load image</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Subtle X-style Primary Chat Action */}
-        {!isMine && (
-          <div className="-ml-2 mt-2 flex items-center">
-            {onOpenChat ? (
-              <button
-                type="button"
-                disabled={isOpeningChat}
-                onClick={() => onOpenChat(status.id, status.author)}
-                aria-label={`Chat with ${status.author.name}`}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground disabled:opacity-60"
-              >
-                {isOpeningChat ? (
-                  <Loader2 className="size-4 animate-spin text-primary" />
-                ) : (
-                  <MessageCircle className="size-4" />
-                )}
-                <span>Chat</span>
-              </button>
-            ) : (
-              <Link
-                href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
-                aria-label={`Chat with ${status.author.name}`}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground"
-              >
-                <MessageCircle className="size-4" />
-                <span>Chat</span>
-              </Link>
-            )}
-          </div>
-        )}
       </div>
+
+      {/* Text Status — fixed display dimensions, centered wrapping typography */}
+      {status.type === "text" && status.textContent && (
+        <TextStatusStage
+          text={status.textContent}
+          backgroundColor={status.backgroundColor}
+        />
+      )}
+
+      {/* Image Status — directly in timeline with rounded corners */}
+      {status.type === "image" && (
+        <div className="space-y-2.5">
+          {status.textContent && (
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55] text-foreground">
+              {status.textContent}
+            </p>
+          )}
+
+          {resolvedImageUrl && !imgFailed ? (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenImage(
+                  resolvedImageUrl,
+                  status.textContent || `${status.author.name}'s status`
+                )
+              }
+              className={cn(
+                "relative inline-block max-w-full cursor-zoom-in overflow-hidden rounded-2xl border border-border bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                !imgLoaded && "min-h-44 min-w-64 animate-pulse"
+              )}
+              aria-label="View full image"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={resolvedImageUrl}
+                alt={status.textContent || `${status.author.name}'s status`}
+                loading="lazy"
+                decoding="async"
+                onLoad={() => setImgLoaded(true)}
+                onError={() => setImgFailed(true)}
+                className={cn(
+                  "block max-h-[480px] w-auto max-w-full object-contain transition-opacity duration-200",
+                  imgLoaded ? "opacity-100" : "opacity-0"
+                )}
+              />
+            </button>
+          ) : (
+            <div className="flex h-36 max-w-sm items-center justify-center gap-2 rounded-2xl border border-border bg-muted/30 text-xs text-muted-foreground">
+              <AlertCircle className="size-4" />
+              <span>Unable to load image</span>
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 });
