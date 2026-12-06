@@ -91,6 +91,7 @@ const ChatConversationView = ({
   onTogglePinMessage,
   onToggleStarMessage,
   onForwardMessage,
+  onOpenSharedStatus,
   onTogglePin,
   onToggleMute,
   onToggleArchive,
@@ -669,6 +670,7 @@ const ChatConversationView = ({
         onTogglePinMessage={onTogglePinMessage}
         onToggleStarMessage={onToggleStarMessage}
         onForwardMessage={onForwardMessage}
+        onOpenSharedStatus={onOpenSharedStatus}
         highlightedMessageId={highlightedMessageId}
         hasOlderMessages={hasOlderMessages}
         isLoadingOlder={isLoadingOlder}

@@ -124,6 +124,7 @@ const ChatMessageList = ({
   onTogglePinMessage,
   onToggleStarMessage,
   onForwardMessage,
+  onOpenSharedStatus,
   highlightedMessageId = null,
   hasOlderMessages = false,
   isLoadingOlder = false,
@@ -881,6 +882,24 @@ const ChatMessageList = ({
                     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
                       {message.content}
                     </p>
+                  )}
+
+                  {message.sharedStatus && !isDeleted && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenSharedStatus?.(message.sharedStatus!.statusId)
+                      }
+                      className={cn(
+                        "mt-1.5 block text-left text-xs font-medium underline underline-offset-2 transition-opacity",
+                        onOpenSharedStatus
+                          ? "cursor-pointer opacity-85 hover:opacity-100"
+                          : "cursor-default opacity-80"
+                      )}
+                    >
+                      Shared status from {message.sharedStatus.authorName} (@
+                      {message.sharedStatus.authorUsername})
+                    </button>
                   )}
 
                   {reactions.length > 0 && !isDeleted && (

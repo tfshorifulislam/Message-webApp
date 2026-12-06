@@ -116,6 +116,13 @@ export type EncryptedEnvelope = {
   body: string;
 };
 
+export type SharedStatusMetadata = {
+  statusId: string;
+  authorId: string;
+  authorName: string;
+  authorUsername: string;
+};
+
 export type Message = {
   id: string;
   clientKey?: string;
@@ -138,6 +145,7 @@ export type Message = {
   isStarred?: boolean;
   forwardedFromId?: string | null;
   isForwarded?: boolean;
+  sharedStatus?: SharedStatusMetadata | null;
   expiresAt?: string | null;
   localAudioUrl?: string;
   localPreviewUrl?: string;
@@ -349,6 +357,7 @@ export type ChatConversationViewProps = {
   onTogglePinMessage?: (messageId: string, pinned: boolean) => Promise<void>;
   onToggleStarMessage?: (messageId: string, starred: boolean) => Promise<void>;
   onForwardMessage?: (message: Message) => void;
+  onOpenSharedStatus?: (statusId: string) => void;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onToggleMute?: (conversationId: string, muted: boolean) => Promise<void>;
   onToggleArchive?: (conversationId: string, archived: boolean) => Promise<void>;
@@ -410,6 +419,7 @@ export type ChatMessageListProps = {
   onTogglePinMessage?: (messageId: string, pinned: boolean) => Promise<void>;
   onToggleStarMessage?: (messageId: string, starred: boolean) => Promise<void>;
   onForwardMessage?: (message: Message) => void;
+  onOpenSharedStatus?: (statusId: string) => void;
   highlightedMessageId?: string | null;
   hasOlderMessages?: boolean;
   isLoadingOlder?: boolean;

@@ -8,34 +8,48 @@ import {
   ImagePlus,
   Loader2,
   MessageCircle,
+  MoreVertical,
   Palette,
   RefreshCw,
+  Share2,
   Trash2,
   X,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import ShareStatusModal from "./ShareStatusModal";
 import {
   createImageStatus,
   createTextStatus,
   deleteStatus,
   getPublicStatuses,
+  getStatusById,
   resolveStatusImageUrl,
 } from "@/lib/api";
-import type { AuthUser, StatusAuthor, StatusItem } from "@/types/chat";
+import type { AuthUser, Chat, StatusAuthor, StatusItem } from "@/types/chat";
 import { cn } from "@/lib/utils";
 
 const MAX_STATUS_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_TEXT_STATUS_LENGTH = 500;
+const MAX_IMAGE_CAPTION_LENGTH = 700;
 const PAGE_SIZE = 10;
 
 const STATUS_CARD_CLASS =
@@ -151,7 +165,9 @@ const StatusPostRow = memo(function StatusPostRow({
   isMine,
   isDeleting,
   isOpeningChat,
-  onDelete,
+  isHighlighted = false,
+  onRequestDelete,
+  onRequestShare,
   onOpenImage,
   onOpenChat,
 }: {
@@ -159,7 +175,9 @@ const StatusPostRow = memo(function StatusPostRow({
   isMine: boolean;
   isDeleting: boolean;
   isOpeningChat: boolean;
-  onDelete: (statusId: string) => void;
+  isHighlighted?: boolean;
+  onRequestDelete: (statusId: string) => void;
+  onRequestShare: (status: StatusItem) => void;
   onOpenImage: (url: string, alt: string) => void;
   onOpenChat?: (statusId: string, author: StatusAuthor) => void;
 }) {
@@ -171,7 +189,13 @@ const StatusPostRow = memo(function StatusPostRow({
       : null;
 
   return (
-    <article className="flex w-full flex-col gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground transition-colors hover:bg-card/90 [contain:layout_style]">
+    <article
+      data-status-id={status.id}
+      className={cn(
+        "flex w-full flex-col gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground transition-colors hover:bg-card/90 [contain:layout_style]",
+        isHighlighted && "bg-primary/[0.06] ring-2 ring-inset ring-primary/70"
+      )}
+    >
       {/* Author Header Row */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -232,24 +256,47 @@ const StatusPostRow = memo(function StatusPostRow({
               </Link>
             ))}
 
-          {isMine && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={isDeleting}
-              onClick={() => onDelete(status.id)}
-              aria-label="Delete status"
-              title="Delete status"
-              className="size-8 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={isDeleting}
+                  aria-label="Status options"
+                  title="More options"
+                  className="size-8 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                />
+              }
             >
               {isDeleting ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-4 animate-spin" />
               ) : (
-                <Trash2 className="size-3.5" />
+                <MoreVertical className="size-4" />
               )}
-            </Button>
-          )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44 rounded-xl">
+              {isMine ? (
+                <DropdownMenuItem
+                  onClick={() => onRequestDelete(status.id)}
+                  disabled={isDeleting}
+                  className="cursor-pointer gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                  <span>Delete Status</span>
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  onClick={() => onRequestShare(status)}
+                  className="cursor-pointer gap-2"
+                >
+                  <Share2 className="size-4" />
+                  <span>Share Status</span>
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -313,12 +360,23 @@ const StatusPostRow = memo(function StatusPostRow({
 
 export default function StatusFeed({
   currentUser,
+  chats = [],
+  targetStatusId = null,
+  onClearTargetStatus,
   onBack,
   onOpenChatWithUser,
+  onShareStatus,
 }: {
   currentUser: AuthUser;
+  chats?: Chat[];
+  targetStatusId?: string | null;
+  onClearTargetStatus?: () => void;
   onBack?: () => void;
   onOpenChatWithUser?: (author: StatusAuthor) => Promise<void> | void;
+  onShareStatus?: (
+    status: StatusItem,
+    conversationIds: string[]
+  ) => Promise<void>;
 }) {
   const [items, setItems] = useState<StatusItem[]>([]);
   const [page, setPage] = useState(1);
@@ -329,7 +387,14 @@ export default function StatusFeed({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [sharingStatus, setSharingStatus] = useState<StatusItem | null>(null);
   const [openingChatForId, setOpeningChatForId] = useState<string | null>(null);
+  const [highlightedStatusId, setHighlightedStatusId] = useState<string | null>(
+    null
+  );
+  const [unavailableStatusNotice, setUnavailableStatusNotice] = useState(false);
+  const fetchedTargetRef = useRef<string | null>(null);
 
   // Composer state
   const [textContent, setTextContent] = useState("");
@@ -428,6 +493,59 @@ export default function StatusFeed({
     };
   }, [imagePreviewUrl]);
 
+  useEffect(() => {
+    if (!targetStatusId) {
+      fetchedTargetRef.current = null;
+      return;
+    }
+    if (onlyMine) {
+      setOnlyMine(false);
+      return;
+    }
+    if (isLoading) return;
+
+    const existing = items.find((s) => s.id === targetStatusId);
+    if (existing) {
+      setUnavailableStatusNotice(false);
+      setHighlightedStatusId(targetStatusId);
+      requestAnimationFrame(() => {
+        const el = scrollContainerRef.current?.querySelector(
+          `[data-status-id="${targetStatusId}"]`
+        );
+        if (el instanceof HTMLElement) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+      onClearTargetStatus?.();
+      const timer = setTimeout(() => {
+        setHighlightedStatusId((prev) =>
+          prev === targetStatusId ? null : prev
+        );
+      }, 2600);
+      return () => clearTimeout(timer);
+    }
+
+    if (fetchedTargetRef.current === targetStatusId) return;
+    fetchedTargetRef.current = targetStatusId;
+
+    let cancelled = false;
+    void getStatusById(targetStatusId)
+      .then((found) => {
+        if (cancelled) return;
+        setUnavailableStatusNotice(false);
+        setItems((prev) => [found, ...prev.filter((s) => s.id !== found.id)]);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setUnavailableStatusNotice(true);
+        onClearTargetStatus?.();
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetStatusId, onlyMine, isLoading, items, onClearTargetStatus]);
+
   const clearSelectedImage = () => {
     if (imagePreviewUrl) {
       URL.revokeObjectURL(imagePreviewUrl);
@@ -455,8 +573,12 @@ export default function StatusFeed({
   };
 
   const handleTextChange = (val: string) => {
-    setTextContent(val);
-    if (!val.trim()) {
+    const next =
+      !imageFile && val.length > MAX_TEXT_STATUS_LENGTH
+        ? val.slice(0, MAX_TEXT_STATUS_LENGTH)
+        : val;
+    setTextContent(next);
+    if (!next.trim()) {
       setSelectedBgColor(null);
       setColorMenuOpen(false);
     }
@@ -468,6 +590,10 @@ export default function StatusFeed({
     const trimmed = textContent.trim();
     if (!trimmed && !imageFile) {
       setComposerError("Write something or add a photo to publish.");
+      return;
+    }
+    if (!imageFile && textContent.length > MAX_TEXT_STATUS_LENGTH) {
+      setComposerError("Text Status cannot exceed 500 characters.");
       return;
     }
 
@@ -543,7 +669,11 @@ export default function StatusFeed({
     setLightbox({ url, alt });
   }, []);
 
-  const canPost = Boolean(hasTypedText || imageFile) && !posting;
+  const isImageMode = Boolean(imageFile);
+  const exceedsTextLimit =
+    !isImageMode && textContent.length > MAX_TEXT_STATUS_LENGTH;
+  const canPost =
+    Boolean(hasTypedText || imageFile) && !exceedsTextLimit && !posting;
 
   return (
     <div
@@ -592,7 +722,7 @@ export default function StatusFeed({
                     : "font-medium text-muted-foreground hover:text-foreground"
                 )}
               >
-                <span>All</span>
+                <span>Discover</span>
                 <span
                   aria-hidden="true"
                   className={cn(
@@ -656,7 +786,11 @@ export default function StatusFeed({
                   <Textarea
                     value={textContent}
                     onChange={(e) => handleTextChange(e.target.value)}
-                    maxLength={700}
+                    maxLength={
+                      isImageMode
+                        ? MAX_IMAGE_CAPTION_LENGTH
+                        : MAX_TEXT_STATUS_LENGTH
+                    }
                     rows={2}
                     placeholder="What's on your mind?"
                     className="min-h-12 flex-1 resize-none border-none bg-transparent px-1 py-1.5 text-[15px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -814,17 +948,32 @@ export default function StatusFeed({
                   </div>
 
                   <div className="flex items-center gap-2.5">
-                    {textContent.length > 0 && (
+                    {!isImageMode ? (
                       <span
                         className={cn(
                           "text-xs tabular-nums",
-                          textContent.length > 650
-                            ? "text-amber-500"
-                            : "text-muted-foreground"
+                          exceedsTextLimit
+                            ? "font-medium text-destructive"
+                            : textContent.length >= 450
+                              ? "text-amber-500"
+                              : "text-muted-foreground"
                         )}
                       >
-                        {textContent.length}/700
+                        {textContent.length} / {MAX_TEXT_STATUS_LENGTH}
                       </span>
+                    ) : (
+                      textContent.length > 0 && (
+                        <span
+                          className={cn(
+                            "text-xs tabular-nums",
+                            textContent.length > 650
+                              ? "text-amber-500"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          {textContent.length} / {MAX_IMAGE_CAPTION_LENGTH}
+                        </span>
+                      )
                     )}
                     <Button
                       type="submit"
@@ -850,6 +999,25 @@ export default function StatusFeed({
 
         {/* Status Post List (normal flow, spaced vertically, full width) */}
         <div className="pt-3 pb-6">
+          {unavailableStatusNotice && (
+            <div className="mb-3 flex items-center justify-between gap-3 border-y border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>
+                  Status unavailable — this post may have been deleted or
+                  expired.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUnavailableStatusNotice(false)}
+                aria-label="Dismiss notice"
+                className="cursor-pointer rounded-full p-1 hover:bg-destructive/15"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
           {isLoading ? (
             <div className="space-y-3">
               <StatusPostSkeleton />
@@ -889,7 +1057,9 @@ export default function StatusFeed({
                   isMine={status.userId === currentUser.id}
                   isDeleting={deletingId === status.id}
                   isOpeningChat={openingChatForId === status.id}
-                  onDelete={handleDelete}
+                  isHighlighted={highlightedStatusId === status.id}
+                  onRequestDelete={setConfirmDeleteId}
+                  onRequestShare={setSharingStatus}
                   onOpenImage={handleOpenImage}
                   onOpenChat={onOpenChatWithUser ? handleOpenChat : undefined}
                 />
@@ -906,6 +1076,66 @@ export default function StatusFeed({
           )}
         </div>
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={Boolean(confirmDeleteId)}
+        onOpenChange={(open) => {
+          if (!open && !deletingId) setConfirmDeleteId(null);
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete Status?</DialogTitle>
+            <DialogDescription>
+              This will permanently remove your Status post. This action cannot
+              be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(deletingId)}
+              onClick={() => setConfirmDeleteId(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!confirmDeleteId || Boolean(deletingId)}
+              onClick={() => {
+                if (!confirmDeleteId) return;
+                const targetId = confirmDeleteId;
+                void handleDelete(targetId).finally(() => {
+                  setConfirmDeleteId(null);
+                });
+              }}
+            >
+              {deletingId ? (
+                <Loader2 className="mr-1.5 size-4 animate-spin" />
+              ) : (
+                <Trash2 className="mr-1.5 size-4" />
+              )}
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Share Status Dialog */}
+      {onShareStatus && (
+        <ShareStatusModal
+          open={Boolean(sharingStatus)}
+          onOpenChange={(open) => {
+            if (!open) setSharingStatus(null);
+          }}
+          status={sharingStatus}
+          chats={chats}
+          onShare={onShareStatus}
+        />
+      )}
 
       {/* Image Lightbox */}
       <Dialog

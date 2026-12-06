@@ -64,9 +64,11 @@ import {
   pinMessage,
   rejectMessageRequest,
   reportUser,
+  resolveStatusImageUrl,
   sendMessage,
   sendVoiceMessage,
   setDisappearingMessages,
+  shareStatus,
   starMessage,
   toggleMessageReaction,
   unblockUser,
@@ -110,6 +112,7 @@ import type {
   ConversationParticipant,
   Message,
   PublicUser,
+  StatusItem,
   UserPrivacySettings,
   VoiceDraftPayload,
 } from "@/types/chat";
@@ -181,6 +184,7 @@ const ChatLayout = ({
   const [statusActive, setStatusActive] = useState(
     initialCenterView === "status"
   );
+  const [targetStatusId, setTargetStatusId] = useState<string | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
@@ -251,13 +255,18 @@ const ChatLayout = ({
         msg.id
       );
       if (payload.kind === "text") {
-        return { ...msg, content: payload.text };
+        return {
+          ...msg,
+          content: payload.text,
+          sharedStatus: payload.sharedStatus ?? null,
+        };
       }
       if (payload.kind === "media") {
         return {
           ...msg,
           content: payload.caption || "",
           encryptedMedia: payload.media,
+          sharedStatus: payload.sharedStatus ?? null,
         };
       }
       if (payload.kind === "sender_key_distribution") {
@@ -1335,6 +1344,15 @@ const ChatLayout = ({
       return;
     }
     const params = new URLSearchParams(window.location.search);
+    const deepLinkStatusId = params.get("statusId")?.trim();
+    if (deepLinkStatusId) {
+      handledDeepLinkRef.current = true;
+      setSelectedChat(null);
+      setStatusActive(true);
+      setTargetStatusId(deepLinkStatusId);
+      return;
+    }
+
     const targetUsername = params.get("chat")?.replace(/^@+/, "").trim();
     if (!targetUsername) return;
     handledDeepLinkRef.current = true;
@@ -2075,6 +2093,192 @@ const ChatLayout = ({
     }
   };
 
+  const handleShareStatus = async (
+    status: StatusItem,
+    conversationIds: string[]
+  ) => {
+    if (!currentUser) return;
+    const manager = e2eeRef.current;
+    if (!manager) {
+      throw new Error("End-to-end encryption is not initialized yet.");
+    }
+
+    const verified = await shareStatus(status.id, conversationIds);
+    const shared = verified.status;
+    const statusText = shared.textContent?.trim() || "";
+    const sharedStatusMeta = {
+      statusId: shared.id,
+      authorId: shared.author.id,
+      authorName: shared.author.name,
+      authorUsername: shared.author.username,
+    };
+    const previewLabel = statusText || `Shared status from ${shared.author.name}`;
+
+    let imageFile: File | null = null;
+    if (shared.type === "image" && shared.imageUrl) {
+      try {
+        const resolvedUrl = resolveStatusImageUrl(shared.imageUrl);
+        const res = await fetch(resolvedUrl, { credentials: "include" });
+        if (res.ok) {
+          const blob = await res.blob();
+          const mimeType =
+            shared.imageMimeType || blob.type || "image/jpeg";
+          const ext = mimeType.split("/")[1]?.split(";")[0] || "jpg";
+          imageFile = new File([blob], `status-${shared.id}.${ext}`, {
+            type: mimeType,
+          });
+        }
+      } catch {
+        imageFile = null;
+      }
+    }
+
+    for (const targetConvId of verified.conversationIds) {
+      const targetChat = chats.find((c) => c.id === targetConvId);
+      if (!targetChat) continue;
+
+      const sentAt = new Date().toISOString();
+      let encryptedMediaResult: Awaited<
+        ReturnType<typeof encryptMediaBlob>
+      > | null = null;
+      let uploadedFile: Awaited<ReturnType<typeof uploadAttachmentFile>> | null =
+        null;
+
+      if (imageFile) {
+        encryptedMediaResult = await encryptMediaBlob(imageFile);
+        uploadedFile = await uploadAttachmentFile(targetConvId, {
+          file: encryptedMediaResult.encryptedBlob,
+          fileName: imageFile.name,
+          mimeType: "application/octet-stream",
+        });
+      }
+
+      const payloadObj =
+        imageFile && encryptedMediaResult
+          ? {
+              kind: "media" as const,
+              caption: statusText || undefined,
+              media: {
+                keyBase64: encryptedMediaResult.keyBase64,
+                ivBase64: encryptedMediaResult.ivBase64,
+                sha256Base64: encryptedMediaResult.sha256Base64,
+                fileName: imageFile.name,
+                mimeType: imageFile.type || "image/jpeg",
+                byteSize: imageFile.size,
+              },
+              sharedStatus: sharedStatusMeta,
+              sentAt,
+            }
+          : {
+              kind: "text" as const,
+              text: statusText,
+              replyToId: null,
+              sharedStatus: sharedStatusMeta,
+              sentAt,
+            };
+
+      let senderDeviceId: number;
+      let envelopes: import("@/types/chat").EncryptedEnvelope[];
+
+      if (targetChat.type === "private") {
+        const peerId = targetChat.participant?.id;
+        if (!peerId) {
+          throw new Error("Missing recipient for encrypted conversation.");
+        }
+        const enc = await manager.encryptPairwisePayload([peerId], payloadObj);
+        senderDeviceId = enc.senderDeviceId;
+        envelopes = enc.envelopes;
+      } else {
+        let participants = participantsByConversation[targetConvId];
+        if (!participants || participants.length === 0) {
+          participants = await getConversationParticipants(targetConvId);
+          setParticipantsByConversation((prev) => ({
+            ...prev,
+            [targetConvId]: participants,
+          }));
+        }
+        const memberIds = participants
+          .map((p) => p.id)
+          .filter((id) => id !== currentUser.id);
+        const enc = await manager.encryptGroupPayload(
+          targetConvId,
+          memberIds,
+          payloadObj
+        );
+        senderDeviceId = enc.senderDeviceId;
+        envelopes = enc.envelopes;
+        if (enc.distributionEnvelopes && enc.distributionEnvelopes.length > 0) {
+          await sendMessage(targetConvId, {
+            content: "[Encrypted group key]",
+            messageType: "text",
+            isEncrypted: true,
+            encryptionVersion: 1,
+            senderDeviceId,
+            encryptedEnvelopes: enc.distributionEnvelopes,
+          });
+        }
+      }
+
+      const saved = await sendMessage(targetConvId, {
+        content:
+          imageFile && uploadedFile
+            ? "[Encrypted attachment]"
+            : "[Encrypted message]",
+        messageType: imageFile && uploadedFile ? "image" : "text",
+        isEncrypted: true,
+        encryptionVersion: 1,
+        senderDeviceId,
+        encryptedEnvelopes: envelopes,
+        ...(uploadedFile ? { attachmentToken: uploadedFile.attachmentToken } : {}),
+      });
+
+      const hydrated: Message =
+        payloadObj.kind === "media"
+          ? {
+              ...saved,
+              content: statusText,
+              isEncrypted: true,
+              encryptedMedia: payloadObj.media,
+              sharedStatus: sharedStatusMeta,
+            }
+          : {
+              ...saved,
+              content: statusText,
+              sharedStatus: sharedStatusMeta,
+            };
+
+      setMessages((prev) => ({
+        ...prev,
+        [targetConvId]: upsertMessageList(prev[targetConvId] ?? [], hydrated),
+      }));
+
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === targetConvId
+            ? {
+                ...chat,
+                lastMessage: previewLabel,
+                lastMessageAt: hydrated.createdAt,
+              }
+            : chat
+        )
+      );
+    }
+  };
+
+  const handleOpenSharedStatus = useCallback((statusId: string) => {
+    setSelectedChat(null);
+    setConversationDetailsOpen(false);
+    setReplyingTo(null);
+    setStatusActive(true);
+    setTargetStatusId(statusId);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("statusId", statusId);
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+  }, []);
+
   const handleReportUser = async (
     userId: string,
     reason: string,
@@ -2385,6 +2589,7 @@ const ChatLayout = ({
               onTogglePinMessage={handleTogglePinMessage}
               onToggleStarMessage={handleToggleStarMessage}
               onForwardMessage={setForwardingMessage}
+              onOpenSharedStatus={handleOpenSharedStatus}
               onTogglePin={handleTogglePin}
               onToggleMute={handleToggleMute}
               onToggleArchive={handleToggleArchive}
@@ -2427,7 +2632,24 @@ const ChatLayout = ({
           ) : statusActive ? (
             <StatusFeed
               currentUser={currentUser}
+              chats={chats}
+              targetStatusId={targetStatusId}
+              onClearTargetStatus={() => {
+                setTargetStatusId(null);
+                if (typeof window !== "undefined") {
+                  const url = new URL(window.location.href);
+                  if (url.searchParams.has("statusId")) {
+                    url.searchParams.delete("statusId");
+                    window.history.replaceState(
+                      null,
+                      "",
+                      url.pathname + url.search
+                    );
+                  }
+                }
+              }}
               onBack={() => setStatusActive(false)}
+              onShareStatus={handleShareStatus}
               onOpenChatWithUser={async (author) => {
                 if (author.id === currentUser.id) return;
                 await handleSelectUser({

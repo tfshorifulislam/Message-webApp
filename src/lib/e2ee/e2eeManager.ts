@@ -37,17 +37,26 @@ export type E2eeMediaDescriptor = {
   waveform?: number[];
 };
 
+export type E2eeSharedStatusMetadata = {
+  statusId: string;
+  authorId: string;
+  authorName: string;
+  authorUsername: string;
+};
+
 export type E2eePlaintextPayload =
   | {
       kind: "text";
       text: string;
       replyToId?: string | null;
+      sharedStatus?: E2eeSharedStatusMetadata | null;
       sentAt: string;
     }
   | {
       kind: "media";
       caption?: string;
       media: E2eeMediaDescriptor;
+      sharedStatus?: E2eeSharedStatusMetadata | null;
       sentAt: string;
     }
   | {

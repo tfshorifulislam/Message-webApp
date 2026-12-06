@@ -78,5 +78,7 @@ export {
   deleteStatus,
   getMyStatuses,
   getPublicStatuses,
+  getStatusById,
   resolveStatusImageUrl,
+  shareStatus,
 } from "./statuses.api";

@@ -54,6 +54,13 @@ export async function getMyStatuses(): Promise<StatusItem[]> {
   return response.data;
 }
 
+export async function getStatusById(statusId: string): Promise<StatusItem> {
+  const response = await apiRequest<DataResponse<StatusItem>>(
+    `/statuses/${encodeURIComponent(statusId)}`
+  );
+  return response.data;
+}
+
 export async function createTextStatus(input: {
   textContent: string;
   backgroundColor?: string;
@@ -142,6 +149,19 @@ export async function deleteStatus(
     DataResponse<{ id: string; deleted: boolean }>
   >(`/statuses/${encodeURIComponent(statusId)}`, {
     method: "DELETE",
+  });
+  return response.data;
+}
+
+export async function shareStatus(
+  statusId: string,
+  conversationIds: string[]
+): Promise<{ status: StatusItem; conversationIds: string[] }> {
+  const response = await apiRequest<
+    DataResponse<{ status: StatusItem; conversationIds: string[] }>
+  >(`/statuses/${encodeURIComponent(statusId)}/share`, {
+    method: "POST",
+    body: { conversationIds },
   });
   return response.data;
 }
