@@ -396,6 +396,63 @@ const ChatRightPannel = ({
             )}
           </div>
 
+          {/* Discord-style Unread Conversation Avatars */}
+          {unreadChats.length > 0 && (
+            <div
+              aria-label="Unread conversations"
+              className="no-scrollbar flex max-h-44 w-full shrink-0 flex-col items-center gap-2 overflow-y-auto py-0.5"
+            >
+              {unreadChats.map((chat) => {
+                const avatarSrc =
+                  chat.avatar ?? chat.participant?.avatarUrl ?? undefined;
+                const isSelected = selectedChatId === chat.id;
+                return (
+                  <div
+                    key={chat.id}
+                    className="relative flex w-full shrink-0 items-center justify-center"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "absolute left-0 w-1 rounded-r-full bg-[#060607] transition-all duration-150 dark:bg-white",
+                        isSelected ? "h-8" : "h-2.5"
+                      )}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onSelectChat(chat)}
+                      aria-label={`Open unread chat with ${chat.name} (${chat.unreadCount})`}
+                      title={`${chat.name} (${chat.unreadCount} unread)`}
+                      className={cn(
+                        "group relative flex size-10 cursor-pointer items-center justify-center overflow-visible transition-all duration-150",
+                        isSelected
+                          ? "rounded-[14px] ring-2 ring-primary"
+                          : "rounded-full hover:rounded-[14px]"
+                      )}
+                    >
+                      <Avatar
+                        className={cn(
+                          "size-10 transition-all duration-150",
+                          isSelected
+                            ? "rounded-[14px]"
+                            : "rounded-full group-hover:rounded-[14px]"
+                        )}
+                      >
+                        <AvatarImage src={avatarSrc} alt={chat.name} />
+                        <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
+                          {chat.name.slice(0, 2).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-[#e3e5e8] dark:ring-[#1e1f22]">
+                        {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* Contacts */}
           <button
             type="button"
