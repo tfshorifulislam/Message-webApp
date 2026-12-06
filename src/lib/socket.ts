@@ -62,9 +62,7 @@ export const SOCKET_EVENTS = {
   CALL_BUSY: "call:busy",
   CALL_END: "call:end",
   CALL_ENDED: "call:ended",
-  CALL_OFFER: "call:offer",
-  CALL_ANSWER: "call:answer",
-  CALL_ICE_CANDIDATE: "call:ice-candidate",
+  CALL_CONNECTED: "call:connected",
   CALL_PARTICIPANT_DISCONNECTED: "call:participant-disconnected",
   GROUP_CALL_START: "group-call:start",
   GROUP_CALL_INCOMING: "group-call:incoming",
@@ -183,6 +181,16 @@ export type CallStateEventPayload = {
   endedBy?: string;
   receiverId?: string;
   reason?: string;
+  roomName?: string;
+  token?: string;
+  livekitUrl?: string;
+};
+
+export type CallAcceptAckPayload = {
+  call: CallRecord;
+  roomName: string;
+  token: string;
+  livekitUrl: string;
 };
 
 export type CallSdpPayload = {
@@ -322,7 +330,7 @@ export function emitCallInitiate(
 
 export function emitCallAccept(
   callId: string,
-  ack?: (response: SocketAck<CallRecord>) => void
+  ack?: (response: SocketAck<CallAcceptAckPayload>) => void
 ): void {
   const socket = getSocket();
   socket.emit(SOCKET_EVENTS.CALL_ACCEPT, { callId }, ack);
@@ -360,33 +368,10 @@ export function emitCallRinging(callId: string): void {
   }
 }
 
-export function emitCallOffer(
-  callId: string,
-  sdp: RTCSessionDescriptionInit
-): void {
+export function emitCallConnected(callId: string): void {
   const socket = getSocket();
   if (socket.connected) {
-    socket.emit(SOCKET_EVENTS.CALL_OFFER, { callId, sdp });
-  }
-}
-
-export function emitCallAnswer(
-  callId: string,
-  sdp: RTCSessionDescriptionInit
-): void {
-  const socket = getSocket();
-  if (socket.connected) {
-    socket.emit(SOCKET_EVENTS.CALL_ANSWER, { callId, sdp });
-  }
-}
-
-export function emitCallIceCandidate(
-  callId: string,
-  candidate: RTCIceCandidateInit
-): void {
-  const socket = getSocket();
-  if (socket.connected) {
-    socket.emit(SOCKET_EVENTS.CALL_ICE_CANDIDATE, { callId, candidate });
+    socket.emit(SOCKET_EVENTS.CALL_CONNECTED, { callId });
   }
 }
 
