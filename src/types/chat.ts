@@ -300,6 +300,8 @@ export type RightPannelProps = {
   onOpenStarredMessages?: () => void;
   onOpenSettings?: () => void;
   onOpenSecurity?: () => void;
+  onOpenStatus?: () => void;
+  isStatusActive?: boolean;
   draftsByConversation?: Record<string, string>;
   onError: (message: string) => void;
 };

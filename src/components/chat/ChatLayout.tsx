@@ -17,6 +17,7 @@ import ForwardMessageModal from "./ForwardMessageModal";
 import PrivacySettingsModal from "./PrivacySettingsModal";
 import SecurityDevicesModal from "./SecurityDevicesModal";
 import StarredMessagesModal from "./StarredMessagesModal";
+import StatusFeed from "../status/StatusFeed";
 import { E2eeManager, getE2eeManager } from "@/lib/e2ee/e2eeManager";
 import { encryptMediaBlob } from "@/lib/e2ee/mediaCrypto";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
@@ -132,7 +133,11 @@ function upsertMessageList(list: Message[], incoming: Message): Message[] {
   return [...list, incoming];
 }
 
-const ChatLayout = () => {
+const ChatLayout = ({
+  initialCenterView = "chat",
+}: {
+  initialCenterView?: "chat" | "status";
+}) => {
   const router = useRouter();
   const {
     status: authStatus,
@@ -148,6 +153,9 @@ const ChatLayout = () => {
   const [conversationDetailsOpen, setConversationDetailsOpen] = useState(false);
 
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
+  const [statusActive, setStatusActive] = useState(
+    initialCenterView === "status"
+  );
   const [chats, setChats] = useState<Chat[]>([]);
   const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
@@ -1162,6 +1170,7 @@ const ChatLayout = () => {
 
   // Select conversation and load messages
   const handleSelectChat = useCallback(async (chat: Chat) => {
+    setStatusActive(false);
     setSelectedChat({ ...chat, unreadCount: 0 });
     setConversationDetailsOpen(false);
     setReplyingTo(null);
@@ -2259,10 +2268,10 @@ const ChatLayout = () => {
       )}
 
       <div className="chat-wallpaper flex min-h-0 flex-1 overflow-hidden">
-        {/* Floating Left Sidebar: full-width on mobile when no chat selected, hidden on mobile when chat is open */}
+        {/* Floating Left Sidebar: full-width on mobile when no chat/status selected, hidden on mobile when chat or status is open */}
         <div
           className={`${
-            selectedChat ? "hidden md:flex" : "flex w-full md:w-auto"
+            selectedChat || statusActive ? "hidden md:flex" : "flex w-full md:w-auto"
           } min-h-0 shrink-0 p-2.5 sm:p-3`}
         >
           <ChatRightPannel
@@ -2287,15 +2296,22 @@ const ChatLayout = () => {
             onOpenStarredMessages={() => setStarredModalOpen(true)}
             onOpenSettings={() => setSettingsModalOpen(true)}
             onOpenSecurity={() => setSecurityModalOpen(true)}
+            onOpenStatus={() => {
+              setSelectedChat(null);
+              setConversationDetailsOpen(false);
+              setReplyingTo(null);
+              setStatusActive(true);
+            }}
+            isStatusActive={statusActive && !selectedChat}
             draftsByConversation={draftsByConversation}
             onError={setErrorBanner}
           />
         </div>
 
-        {/* Conversation View: full-screen on mobile when a chat is selected */}
+        {/* Center Content Area: Conversation View or Status Timeline */}
         <div
           className={`${
-            selectedChat ? "flex" : "hidden md:flex"
+            selectedChat || statusActive ? "flex" : "hidden md:flex"
           } min-h-0 min-w-0 flex-1`}
         >
           {selectedChat ? (
@@ -2361,6 +2377,23 @@ const ChatLayout = () => {
                 setSelectedChat(null);
                 setConversationDetailsOpen(false);
                 setReplyingTo(null);
+              }}
+            />
+          ) : statusActive ? (
+            <StatusFeed
+              currentUser={currentUser}
+              onBack={() => setStatusActive(false)}
+              onOpenChatWithUser={async (author) => {
+                if (author.id === currentUser.id) return;
+                await handleSelectUser({
+                  id: author.id,
+                  name: author.name,
+                  username: author.username,
+                  avatarUrl: author.avatarUrl,
+                  bio: "",
+                  online: false,
+                  lastSeen: new Date().toISOString(),
+                });
               }}
             />
           ) : (

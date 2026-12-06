@@ -87,6 +87,8 @@ const ChatRightPannel = ({
   onOpenStarredMessages,
   onOpenSettings,
   onOpenSecurity,
+  onOpenStatus,
+  isStatusActive = false,
   draftsByConversation,
   onError,
 }: RightPannelProps) => {
@@ -367,12 +369,19 @@ const ChatRightPannel = ({
                 <Contact className="size-4" />
                 Contacts
               </DropdownMenuItem>
-              <DropdownMenuItem>
-                <Link href="/status" className="flex w-full items-center gap-2">
+              {onOpenStatus ? (
+                <DropdownMenuItem onClick={onOpenStatus}>
                   <CircleDot className="size-4 text-primary" />
                   Status
-                </Link>
-              </DropdownMenuItem>
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem>
+                  <Link href="/status" className="flex w-full items-center gap-2">
+                    <CircleDot className="size-4 text-primary" />
+                    Status
+                  </Link>
+                </DropdownMenuItem>
+              )}
               {onOpenStarredMessages && (
                 <DropdownMenuItem onClick={onOpenStarredMessages}>
                   <Star className="size-4" />
@@ -428,14 +437,39 @@ const ChatRightPannel = ({
             className="w-auto min-w-0 flex-1"
           />
 
-          <Link
-            href="/status"
-            aria-label="Status feed"
-            title="Status"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
-          >
-            <CircleDot className="size-[18px]" />
-          </Link>
+          {onOpenStatus ? (
+            <button
+              type="button"
+              onClick={onOpenStatus}
+              aria-label="Open Status feed"
+              aria-pressed={isStatusActive}
+              title="View and create Status posts"
+              className={cn(
+                "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors",
+                isStatusActive
+                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                  : "border-border/70 bg-[#f0f2f5] text-foreground hover:bg-[#e5e8ec] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
+              )}
+            >
+              <CircleDot
+                className={cn(
+                  "size-3.5",
+                  isStatusActive ? "text-primary-foreground" : "text-primary"
+                )}
+              />
+              <span>Status</span>
+            </button>
+          ) : (
+            <Link
+              href="/status"
+              aria-label="Open Status feed"
+              title="View and create Status posts"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-[#f0f2f5] px-3 text-xs font-semibold text-foreground transition-colors hover:bg-[#e5e8ec] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
+            >
+              <CircleDot className="size-3.5 text-primary" />
+              <span>Status</span>
+            </Link>
+          )}
         </div>
 
         {/* WhatsApp-Inspired Filter Pills */}
