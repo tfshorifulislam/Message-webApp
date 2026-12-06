@@ -118,6 +118,7 @@ export type EncryptedEnvelope = {
 
 export type Message = {
   id: string;
+  clientKey?: string;
   conversationId: string;
   senderId: string;
   replyToId: string | null;

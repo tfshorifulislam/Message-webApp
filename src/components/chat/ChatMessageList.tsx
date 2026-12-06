@@ -237,7 +237,7 @@ const ChatMessageList = ({
 
       out.push({
         type: "message",
-        key: message.id,
+        key: message.clientKey ?? message.id,
         message,
         showSender,
         isLast,
@@ -248,10 +248,14 @@ const ChatMessageList = ({
     return out;
   }, [messages, timelineCalls, currentUserId, isGroup]);
 
+  const lastRowKey = rows.length > 0 ? rows[rows.length - 1]?.key ?? null : null;
+  const prevLastRowKeyRef = useRef<string | null>(lastRowKey);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
+    prevLastRowKeyRef.current = lastRowKey;
   }, []);
 
   useEffect(() => {
@@ -269,10 +273,16 @@ const ChatMessageList = ({
       return;
     }
 
-    if (nearBottomRef.current) {
-      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    const prevLastKey = prevLastRowKeyRef.current;
+    prevLastRowKeyRef.current = lastRowKey;
+
+    if (lastRowKey && lastRowKey !== prevLastKey && nearBottomRef.current) {
+      requestAnimationFrame(() => {
+        if (!scrollRef.current) return;
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      });
     }
-  }, [messages.length, timelineCalls.length]);
+  }, [lastRowKey, rows.length]);
 
   useEffect(() => {
     if (wasLoadingOlderRef.current && !isLoadingOlder) {

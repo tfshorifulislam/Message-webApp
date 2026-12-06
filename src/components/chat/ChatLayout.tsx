@@ -127,9 +127,34 @@ function upsertMessageList(list: Message[], incoming: Message): Message[] {
   const index = list.findIndex((m) => m.id === incoming.id);
   if (index !== -1) {
     const next = [...list];
-    next[index] = incoming;
+    next[index] = {
+      ...incoming,
+      clientKey: incoming.clientKey ?? list[index].clientKey,
+    };
     return next;
   }
+
+  // Reconcile an in-flight optimistic message if Socket.IO MESSAGE_NEW arrives before the ack
+  if (!incoming.id.startsWith("temp-")) {
+    const tempIndex = list.findIndex(
+      (m) =>
+        m.id.startsWith("temp-") &&
+        m.status === "sending" &&
+        m.senderId === incoming.senderId &&
+        m.messageType === incoming.messageType &&
+        m.content === incoming.content &&
+        (m.replyToId ?? null) === (incoming.replyToId ?? null)
+    );
+    if (tempIndex !== -1) {
+      const next = [...list];
+      next[tempIndex] = {
+        ...incoming,
+        clientKey: list[tempIndex].clientKey ?? list[tempIndex].id,
+      };
+      return next;
+    }
+  }
+
   return [...list, incoming];
 }
 
@@ -1377,6 +1402,7 @@ const ChatLayout = ({
 
     const optimisticMessage: Message = {
       id: tempId,
+      clientKey: tempId,
       conversationId,
       senderId: currentUser.id,
       replyToId: replyToId ?? null,
@@ -1415,10 +1441,17 @@ const ChatLayout = ({
 
       setMessages((prev) => {
         const current = prev[conversationId] ?? [];
+        const tempMsg = current.find((m) => m.id === tempId);
+        const existingSaved = current.find((m) => m.id === saved.id);
+        const stableClientKey =
+          existingSaved?.clientKey ?? tempMsg?.clientKey ?? tempId;
         const withoutTemp = current.filter((m) => m.id !== tempId);
         return {
           ...prev,
-          [conversationId]: upsertMessageList(withoutTemp, saved),
+          [conversationId]: upsertMessageList(withoutTemp, {
+            ...saved,
+            clientKey: stableClientKey,
+          }),
         };
       });
 
@@ -1577,6 +1610,7 @@ const ChatLayout = ({
 
     const optimisticMessage: Message = {
       id: tempId,
+      clientKey: tempId,
       conversationId,
       senderId: currentUser.id,
       replyToId: replyToId ?? null,
@@ -1634,10 +1668,17 @@ const ChatLayout = ({
 
       setMessages((prev) => {
         const current = prev[conversationId] ?? [];
+        const tempMsg = current.find((m) => m.id === tempId);
+        const existingSaved = current.find((m) => m.id === saved.id);
+        const stableClientKey =
+          existingSaved?.clientKey ?? tempMsg?.clientKey ?? tempId;
         const withoutTemp = current.filter((m) => m.id !== tempId);
         return {
           ...prev,
-          [conversationId]: upsertMessageList(withoutTemp, saved),
+          [conversationId]: upsertMessageList(withoutTemp, {
+            ...saved,
+            clientKey: stableClientKey,
+          }),
         };
       });
 
