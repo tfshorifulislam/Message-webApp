@@ -154,3 +154,30 @@ export async function rejectMessageRequest(
     }
   );
 }
+
+
+export async function archiveConversation(
+  conversationId: string,
+  archived: boolean
+): Promise<void> {
+  await apiRequest<PinConversationResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/archive`,
+    {
+      method: "PATCH",
+      body: { archived },
+    }
+  );
+}
+
+export async function setDisappearingMessages(
+  conversationId: string,
+  ttlSeconds: number | null
+): Promise<{ conversationId: string; disappearingTtlSeconds: number | null }> {
+  const response = await apiRequest<
+    DataResponse<{ conversationId: string; disappearingTtlSeconds: number | null }>
+  >(`/conversations/${encodeURIComponent(conversationId)}/disappearing`, {
+    method: "PATCH",
+    body: { ttlSeconds },
+  });
+  return response.data;
+}

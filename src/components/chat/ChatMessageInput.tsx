@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CornerUpLeft,
+  FileText,
+  Film,
+  ImageIcon,
   Loader2,
   Mic,
   Paperclip,
@@ -16,7 +19,15 @@ import {
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import type { ChatMessageInputProps, VoiceDraftPayload } from "@/types/chat";
+import type {
+  AttachmentDraftPayload,
+  ChatMessageInputProps,
+  VoiceDraftPayload,
+} from "@/types/chat";
+import {
+  compressImageIfNeeded,
+  formatAttachmentSize,
+} from "@/lib/imageCompression";
 import { countMessageChars } from "@/lib/messageRequest";
 import {
   downsampleWaveform,
@@ -27,20 +38,25 @@ import {
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 const TYPING_TIMEOUT_MS = 1500;
-const QUICK_EMOJIS = [
-  "😀",
-  "😂",
-  "😍",
-  "🥰",
-  "👍",
-  "🙏",
-  "🔥",
-  "🎉",
-  "❤️",
-  "👏",
-  "😎",
-  "🤔",
+const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024;
+const EMOJI_GROUPS = [
+  {
+    label: "Smileys",
+    items: ["😀", "😂", "🥹", "😍", "🥰", "😎", "🤩", "🤔", "😴", "🥳", "😭", "🤯"],
+  },
+  {
+    label: "Gestures & Hearts",
+    items: ["👍", "👎", "👏", "🙏", "🔥", "🎉", "❤️", "💙", "💚", "✨", "💯", "🤝"],
+  },
 ];
+const QUICK_STICKERS = ["👋 Hello!", "🎉 Congrats!", "🔥 On fire!", "❤️ Love it!", "😂 So funny!", "👍 Sounds good!"];
+
+type AttachmentDraftState = {
+  file: File;
+  previewUrl: string | null;
+  isImage: boolean;
+  isVideo: boolean;
+};
 
 type VoiceDraftState = VoiceDraftPayload & {
   objectUrl: string;
@@ -49,7 +65,10 @@ type VoiceDraftState = VoiceDraftPayload & {
 const ChatMessageInput = ({
   onSend,
   onSendVoice,
+  onSendAttachment,
   onTypingChange,
+  draftValue = "",
+  onDraftChange,
   replyingTo = null,
   replySenderName = null,
   onCancelReply,
@@ -60,8 +79,14 @@ const ChatMessageInput = ({
   maxCharacters = null,
   usedCharacters = 0,
 }: ChatMessageInputProps) => {
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(draftValue);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [pickerTab, setPickerTab] = useState<"emoji" | "stickers">("emoji");
+  const [attachmentDraft, setAttachmentDraft] =
+    useState<AttachmentDraftState | null>(null);
+  const [preserveOriginalQuality, setPreserveOriginalQuality] = useState(false);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingMs, setRecordingMs] = useState(0);
   const [liveLevels, setLiveLevels] = useState<number[]>(() =>
@@ -177,8 +202,23 @@ const ChatMessageInput = ({
     }
   }, [replyingTo]);
 
+  useEffect(() => {
+    setMessage(draftValue);
+  }, [draftValue]);
+
+  const clearAttachmentDraft = useCallback(() => {
+    setAttachmentDraft((prev) => {
+      if (prev?.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return null;
+    });
+    setUploadProgress(0);
+  }, []);
+
   const handleChange = (value: string) => {
     setMessage(value);
+    onDraftChange?.(value);
     if (composerNotice) setComposerNotice(null);
 
     if (!onTypingChange) return;
@@ -227,6 +267,7 @@ const ChatMessageInput = ({
     setShowEmojiPicker(false);
     onSend(content);
     setMessage("");
+    onDraftChange?.("");
     textareaRef.current?.focus();
   };
 
@@ -241,11 +282,63 @@ const ChatMessageInput = ({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const next = message.trim()
-      ? `${message.trim()} [Attachment: ${file.name}]`
-      : `[Attachment: ${file.name}]`;
-    handleChange(next);
-    textareaRef.current?.focus();
+
+    if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
+      setComposerNotice("File exceeds the 10 MB upload limit.");
+      return;
+    }
+
+    if (!onSendAttachment) {
+      const next = message.trim()
+        ? `${message.trim()} [Attachment: ${file.name}]`
+        : `[Attachment: ${file.name}]`;
+      handleChange(next);
+      textareaRef.current?.focus();
+      return;
+    }
+
+    clearAttachmentDraft();
+    setComposerNotice(null);
+    const isImage = file.type.startsWith("image/");
+    const isVideo = file.type.startsWith("video/");
+    const previewUrl =
+      isImage || isVideo ? URL.createObjectURL(file) : null;
+    setAttachmentDraft({ file, previewUrl, isImage, isVideo });
+  };
+
+  const handleSendAttachmentDraft = async () => {
+    if (!attachmentDraft || !onSendAttachment || uploadingAttachment) return;
+    setUploadingAttachment(true);
+    setUploadProgress(5);
+    setComposerNotice(null);
+    try {
+      let payload: AttachmentDraftPayload;
+      if (attachmentDraft.isImage) {
+        const processed = await compressImageIfNeeded(
+          attachmentDraft.file,
+          preserveOriginalQuality
+        );
+        payload = {
+          file: processed.blob,
+          fileName: processed.fileName,
+          mimeType: processed.mimeType,
+        };
+      } else {
+        payload = {
+          file: attachmentDraft.file,
+          fileName: attachmentDraft.file.name,
+          mimeType: attachmentDraft.file.type || "application/octet-stream",
+        };
+      }
+      await onSendAttachment(payload, (pct) => setUploadProgress(pct));
+      clearAttachmentDraft();
+    } catch (err) {
+      setComposerNotice(
+        err instanceof Error ? err.message : "Failed to upload attachment"
+      );
+    } finally {
+      setUploadingAttachment(false);
+    }
   };
 
   const submitVoicePayload = useCallback(async (payload: VoiceDraftPayload) => {
@@ -502,18 +595,143 @@ const ChatMessageInput = ({
         </div>
       )}
 
+      {attachmentDraft && (
+        <div className="mb-2 flex items-center gap-3 rounded-2xl border border-black/[0.08] bg-white/95 p-2.5 shadow-sm dark:border-white/10 dark:bg-surface">
+          {attachmentDraft.isImage && attachmentDraft.previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={attachmentDraft.previewUrl}
+              alt={attachmentDraft.file.name}
+              className="size-12 shrink-0 rounded-xl object-cover"
+            />
+          ) : (
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-foreground">
+              {attachmentDraft.isVideo ? (
+                <Film className="size-5" />
+              ) : attachmentDraft.isImage ? (
+                <ImageIcon className="size-5" />
+              ) : (
+                <FileText className="size-5" />
+              )}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-foreground">
+              {attachmentDraft.file.name}
+            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <span>{formatAttachmentSize(attachmentDraft.file.size)}</span>
+              {attachmentDraft.isImage && (
+                <label className="inline-flex cursor-pointer items-center gap-1 text-[11px]">
+                  <input
+                    type="checkbox"
+                    checked={preserveOriginalQuality}
+                    onChange={(e) => setPreserveOriginalQuality(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  Original quality
+                </label>
+              )}
+            </div>
+            {uploadingAttachment && (
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full bg-primary transition-all duration-150"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={clearAttachmentDraft}
+            disabled={uploadingAttachment}
+            className="size-8 shrink-0 cursor-pointer rounded-full text-muted-foreground"
+            aria-label="Remove attachment"
+          >
+            <X className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void handleSendAttachmentDraft()}
+            disabled={uploadingAttachment || sendBlocked}
+            className="h-8 shrink-0 cursor-pointer rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground"
+          >
+            {uploadingAttachment ? `${uploadProgress}%` : "Send"}
+          </Button>
+        </div>
+      )}
+
       {showEmojiPicker && (
-        <div className="absolute bottom-[calc(100%+0.25rem)] right-4 z-20 flex flex-wrap gap-1 rounded-2xl border border-black/[0.06] bg-white p-2 shadow-lg dark:border-white/10 dark:bg-surface">
-          {QUICK_EMOJIS.map((emoji) => (
+        <div className="absolute bottom-[calc(100%+0.25rem)] right-4 z-20 w-72 rounded-2xl border border-black/[0.06] bg-white p-2.5 shadow-xl dark:border-white/10 dark:bg-surface">
+          <div className="mb-2 flex items-center gap-1 border-b border-border/60 pb-1.5">
             <button
-              key={emoji}
               type="button"
-              onClick={() => handleInsertEmoji(emoji)}
-              className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-lg transition-colors hover:bg-muted"
+              onClick={() => setPickerTab("emoji")}
+              className={cn(
+                "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors",
+                pickerTab === "emoji"
+                  ? "bg-primary/20 text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
             >
-              {emoji}
+              Emojis
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setPickerTab("stickers")}
+              className={cn(
+                "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors",
+                pickerTab === "stickers"
+                  ? "bg-primary/20 text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Quick Stickers
+            </button>
+          </div>
+          {pickerTab === "emoji" ? (
+            <div className="space-y-2">
+              {EMOJI_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <p className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {group.label}
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {group.items.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => handleInsertEmoji(emoji)}
+                        className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-lg transition-colors hover:bg-muted"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5">
+              {QUICK_STICKERS.map((sticker) => (
+                <button
+                  key={sticker}
+                  type="button"
+                  onClick={() => {
+                    setShowEmojiPicker(false);
+                    onSend(sticker);
+                  }}
+                  className="cursor-pointer rounded-xl border border-border/60 bg-surface-muted/60 px-2.5 py-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary/15"
+                >
+                  {sticker}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

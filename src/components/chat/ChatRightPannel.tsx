@@ -7,11 +7,13 @@ import {
   BellOff,
   Check,
   Contact,
+  Copy,
   LogOut,
   Menu,
   Moon,
   Settings,
   SquarePen,
+  Star,
   Sun,
   UserRound,
   Users,
@@ -73,10 +75,14 @@ const ChatRightPannel = ({
   isLoadingChats = false,
   onTogglePin,
   onToggleMute,
+  onToggleArchive,
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
   onDeleteConversation,
+  onOpenStarredMessages,
+  onOpenSettings,
+  draftsByConversation,
   onError,
 }: RightPannelProps) => {
   const { resolvedTheme, toggleTheme } = useTheme();
@@ -97,7 +103,10 @@ const ChatRightPannel = ({
     useState<Chat | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"chats" | "requests">("chats");
+  const [copiedProfileLink, setCopiedProfileLink] = useState(false);
+  const [activeTab, setActiveTab] = useState<
+    "all" | "unread" | "groups" | "requests" | "archived"
+  >("all");
 
   const incomingRequests = useMemo(
     () =>
@@ -105,16 +114,63 @@ const ChatRightPannel = ({
     [chats, currentUser.id]
   );
 
-  const regularChats = useMemo(
+  const archivedChats = useMemo(
     () =>
-      chats.filter((chat) => !isIncomingMessageRequest(chat, currentUser.id)),
+      chats.filter(
+        (chat) =>
+          Boolean(chat.archived) &&
+          !isIncomingMessageRequest(chat, currentUser.id)
+      ),
     [chats, currentUser.id]
   );
 
+  const regularChats = useMemo(
+    () =>
+      chats.filter(
+        (chat) =>
+          !chat.archived && !isIncomingMessageRequest(chat, currentUser.id)
+      ),
+    [chats, currentUser.id]
+  );
+
+  const unreadChats = useMemo(
+    () => regularChats.filter((chat) => chat.unreadCount > 0),
+    [regularChats]
+  );
+
+  const groupChats = useMemo(
+    () => regularChats.filter((chat) => chat.type === "group"),
+    [regularChats]
+  );
+
   const effectiveTab =
-    incomingRequests.length > 0 ? activeTab : "chats";
-  const visibleChats =
-    effectiveTab === "requests" ? incomingRequests : regularChats;
+    activeTab === "requests" && incomingRequests.length === 0
+      ? "all"
+      : activeTab === "archived" && archivedChats.length === 0
+        ? "all"
+        : activeTab;
+
+  const visibleChats = useMemo(() => {
+    switch (effectiveTab) {
+      case "unread":
+        return unreadChats;
+      case "groups":
+        return groupChats;
+      case "requests":
+        return incomingRequests;
+      case "archived":
+        return archivedChats;
+      default:
+        return regularChats;
+    }
+  }, [
+    archivedChats,
+    effectiveTab,
+    groupChats,
+    incomingRequests,
+    regularChats,
+    unreadChats,
+  ]);
 
   const emptyState = useMemo(() => {
     if (searchQuery.trim()) {
@@ -127,6 +183,24 @@ const ChatRightPannel = ({
       return {
         title: "No message requests",
         description: "New message requests from people will appear here.",
+      };
+    }
+    if (effectiveTab === "unread") {
+      return {
+        title: "All caught up",
+        description: "No unread conversations right now.",
+      };
+    }
+    if (effectiveTab === "groups") {
+      return {
+        title: "No groups yet",
+        description: "Create a group to chat with multiple people.",
+      };
+    }
+    if (effectiveTab === "archived") {
+      return {
+        title: "No archived chats",
+        description: "Archived conversations will appear here.",
       };
     }
     return undefined;
@@ -288,9 +362,17 @@ const ChatRightPannel = ({
                 <Contact className="size-4" />
                 Contacts
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={openProfile}>
+              {onOpenStarredMessages && (
+                <DropdownMenuItem onClick={onOpenStarredMessages}>
+                  <Star className="size-4" />
+                  Starred messages
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={onOpenSettings ? onOpenSettings : openProfile}
+              >
                 <Settings className="size-4" />
-                Settings
+                Privacy & Settings
               </DropdownMenuItem>
               <DropdownMenuItem onClick={toggleTheme}>
                 {resolvedTheme === "dark" ? (
@@ -330,36 +412,61 @@ const ChatRightPannel = ({
           />
         </div>
 
-        {/* Message Requests Tab Switcher */}
-        {incomingRequests.length > 0 && (
-          <div className="mx-3 mb-2 grid grid-cols-2 gap-1 rounded-full bg-[#f1f3f5] p-1 dark:bg-muted/70">
-            <button
-              type="button"
-              onClick={() => setActiveTab("chats")}
-              className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-                effectiveTab === "chats"
-                  ? "bg-white text-foreground shadow-sm dark:bg-surface"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Chats
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("requests")}
-              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-                effectiveTab === "requests"
-                  ? "bg-white text-foreground shadow-sm dark:bg-surface"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <span>Requests</span>
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-                {incomingRequests.length > 99 ? "99+" : incomingRequests.length}
-              </span>
-            </button>
-          </div>
-        )}
+        {/* Telegram-Inspired Folder Tabs */}
+        <div className="custom-scrollbar mx-3 mb-2 flex shrink-0 items-center gap-1 overflow-x-auto pb-0.5">
+          {[
+            { id: "all" as const, label: "All", count: 0 },
+            { id: "unread" as const, label: "Unread", count: unreadChats.length },
+            { id: "groups" as const, label: "Groups", count: 0 },
+            ...(incomingRequests.length > 0
+              ? [
+                  {
+                    id: "requests" as const,
+                    label: "Requests",
+                    count: incomingRequests.length,
+                  },
+                ]
+              : []),
+            ...(archivedChats.length > 0
+              ? [
+                  {
+                    id: "archived" as const,
+                    label: "Archived",
+                    count: archivedChats.length,
+                  },
+                ]
+              : []),
+          ].map((tab) => {
+            const active = effectiveTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                  active
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "bg-[#f1f3f5] text-muted-foreground hover:text-foreground dark:bg-muted/70"
+                )}
+              >
+                <span>{tab.label}</span>
+                {tab.count > 0 && (
+                  <span
+                    className={cn(
+                      "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold",
+                      active
+                        ? "bg-black/15 text-primary-foreground"
+                        : "bg-primary/20 text-foreground"
+                    )}
+                  >
+                    {tab.count > 99 ? "99+" : tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
         {/* Conversation list */}
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-20">
@@ -374,10 +481,25 @@ const ChatRightPannel = ({
             emptyDescription={emptyState?.description}
             onPinToggle={handlePinToggle}
             onMuteToggle={handleMuteToggle}
+            onArchiveToggle={
+              onToggleArchive
+                ? (chat) =>
+                    void onToggleArchive(chat.id, !chat.archived).catch(
+                      (err) => {
+                        onError(
+                          err instanceof Error
+                            ? err.message
+                            : "Unable to update archive"
+                        );
+                      }
+                    )
+                : undefined
+            }
             onMarkRead={handleMarkRead}
             onLeaveGroup={(chat) => requestGroupAction("leave", chat)}
             onDeleteGroup={(chat) => requestGroupAction("delete", chat)}
             onDeleteConversation={requestConversationDelete}
+            draftsByConversation={draftsByConversation}
           />
         </div>
 
@@ -442,6 +564,32 @@ const ChatRightPannel = ({
               <p className="mt-0.5 max-w-full truncate text-sm text-muted-foreground">
                 @{currentUser.username}
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3 h-7 cursor-pointer rounded-full px-3 text-xs"
+                onClick={() => {
+                  const origin =
+                    typeof window !== "undefined" ? window.location.origin : "";
+                  const shareUrl = `${origin}/?chat=@${currentUser.username}`;
+                  void navigator.clipboard?.writeText(shareUrl);
+                  setCopiedProfileLink(true);
+                  setTimeout(() => setCopiedProfileLink(false), 2000);
+                }}
+              >
+                {copiedProfileLink ? (
+                  <>
+                    <Check className="size-3.5 text-emerald-500" />
+                    Link copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3.5" />
+                    Share profile link
+                  </>
+                )}
+              </Button>
               <p className="mt-0.5 max-w-full truncate text-sm text-muted-foreground">
                 {currentUser.email}
               </p>

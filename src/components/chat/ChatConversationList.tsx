@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import {
+  Archive,
+  ArchiveRestore,
   Bell,
   BellOff,
   CheckCheck,
@@ -82,10 +84,12 @@ type ConversationRowProps = {
   onSelectChat: (chat: Chat) => void;
   onPinToggle?: (chat: Chat) => void;
   onMuteToggle?: (chat: Chat) => void;
+  onArchiveToggle?: (chat: Chat) => void;
   onMarkRead?: (chat: Chat) => void;
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
   onDeleteConversation?: (chat: Chat) => void;
+  draftText?: string;
 };
 
 function ConversationRow({
@@ -95,10 +99,12 @@ function ConversationRow({
   onSelectChat,
   onPinToggle,
   onMuteToggle,
+  onArchiveToggle,
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
   onDeleteConversation,
+  draftText,
 }: ConversationRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -205,16 +211,25 @@ function ConversationRow({
             </div>
 
             <div className="mt-0.5 flex items-center gap-2">
-              <p
-                className={cn(
-                  "min-w-0 flex-1 truncate text-[13px] leading-5",
-                  hasUnread
-                    ? "font-medium text-foreground"
-                    : "text-muted-foreground"
-                )}
-              >
-                {chat.lastMessage || "No messages yet"}
-              </p>
+              {draftText?.trim() ? (
+                <p className="min-w-0 flex-1 truncate text-[13px] leading-5">
+                  <span className="font-semibold text-rose-600 dark:text-rose-400">
+                    Draft:{" "}
+                  </span>
+                  <span className="text-muted-foreground">{draftText.trim()}</span>
+                </p>
+              ) : (
+                <p
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[13px] leading-5",
+                    hasUnread
+                      ? "font-medium text-foreground"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {chat.lastMessage || "No messages yet"}
+                </p>
+              )}
 
               {hasUnread && (
                 <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
@@ -255,6 +270,17 @@ function ConversationRow({
             )}
             {chat.muted ? "Unmute notifications" : "Mute notifications"}
           </DropdownMenuItem>
+
+          {onArchiveToggle && (
+            <DropdownMenuItem onClick={() => runAction(onArchiveToggle)}>
+              {chat.archived ? (
+                <ArchiveRestore className="size-4" />
+              ) : (
+                <Archive className="size-4" />
+              )}
+              {chat.archived ? "Unarchive chat" : "Archive chat"}
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuItem
             onClick={() => runAction(onDeleteConversation)}
@@ -305,10 +331,12 @@ const ChatConversationList = ({
   emptyDescription,
   onPinToggle,
   onMuteToggle,
+  onArchiveToggle,
   onMarkRead,
   onLeaveGroup,
   onDeleteGroup,
   onDeleteConversation,
+  draftsByConversation,
   currentUserId,
 }: ChatConversationListProps) => {
   const sortedChats = [...chats].sort((a, b) => {
@@ -364,10 +392,12 @@ const ChatConversationList = ({
           onSelectChat={onSelectChat}
           onPinToggle={onPinToggle}
           onMuteToggle={onMuteToggle}
+          onArchiveToggle={onArchiveToggle}
           onMarkRead={onMarkRead}
           onLeaveGroup={onLeaveGroup}
           onDeleteGroup={onDeleteGroup}
           onDeleteConversation={onDeleteConversation}
+          draftText={draftsByConversation?.[chat.id]}
         />
       ))}
     </div>

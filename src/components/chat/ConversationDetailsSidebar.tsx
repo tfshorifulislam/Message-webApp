@@ -70,10 +70,12 @@ import {
   getUserByUsername,
   leaveGroup,
   removeGroupMember,
+  resolveAttachmentUrl,
   searchUsers,
   updateGroup,
   updateGroupMemberRole,
 } from "@/lib/api";
+import { formatAttachmentSize } from "@/lib/imageCompression";
 import { ChatSearch } from "./ChatSearch";
 import type {
   CallType,
@@ -298,7 +300,12 @@ function EmptyState({
 
 function MediaThumb({ message }: { message: Message }) {
   const [failed, setFailed] = useState(false);
-  const url = isHttpUrl(message.content) ? message.content : null;
+  const url = message.attachment?.url
+    ? resolveAttachmentUrl(message.attachment.url)
+    : isHttpUrl(message.content)
+      ? message.content
+      : null;
+  const isVideo = message.attachment?.mimeType?.startsWith("video/");
 
   if (url && !failed) {
     return (
@@ -308,13 +315,22 @@ function MediaThumb({ message }: { message: Message }) {
         rel="noreferrer"
         className="group relative aspect-square overflow-hidden rounded-sm bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={url}
-          alt="Shared media"
-          className="h-full w-full object-cover"
-          onError={() => setFailed(true)}
-        />
+        {isVideo ? (
+          <video
+            src={url}
+            preload="metadata"
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={url}
+            alt={message.attachment?.fileName || "Shared media"}
+            loading="lazy"
+            className="h-full w-full object-cover"
+            onError={() => setFailed(true)}
+          />
+        )}
         <span className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
       </a>
     );
@@ -462,7 +478,11 @@ const ConversationDetailsSidebar = ({
   const sharedMedia = useMemo(
     () =>
       messages.filter(
-        (message) => !message.deletedAt && message.messageType === "image"
+        (message) =>
+          !message.deletedAt &&
+          (message.messageType === "image" ||
+            message.attachment?.mimeType?.startsWith("image/") ||
+            message.attachment?.mimeType?.startsWith("video/"))
       ),
     [messages]
   );
@@ -470,7 +490,10 @@ const ConversationDetailsSidebar = ({
   const sharedFiles = useMemo(
     () =>
       messages.filter(
-        (message) => !message.deletedAt && message.messageType === "file"
+        (message) =>
+          !message.deletedAt &&
+          message.messageType === "file" &&
+          !message.attachment?.mimeType?.startsWith("video/")
       ),
     [messages]
   );
@@ -1222,9 +1245,17 @@ const ConversationDetailsSidebar = ({
                   sharedFiles.length > 0 ? (
                     <ul>
                       {sharedFiles.map((message) => {
-                        const url = isHttpUrl(message.content)
-                          ? message.content
-                          : null;
+                        const url = message.attachment?.url
+                          ? resolveAttachmentUrl(message.attachment.url)
+                          : isHttpUrl(message.content)
+                            ? message.content
+                            : null;
+                        const fileName =
+                          message.attachment?.fileName ||
+                          getFileName(message.content);
+                        const sizeLabel = message.attachment?.byteSize
+                          ? ` · ${formatAttachmentSize(message.attachment.byteSize)}`
+                          : "";
                         const content = (
                           <>
                             <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -1232,10 +1263,11 @@ const ConversationDetailsSidebar = ({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-medium">
-                                {getFileName(message.content)}
+                                {fileName}
                               </span>
                               <span className="mt-0.5 block text-xs text-muted-foreground">
                                 {formatDate(message.createdAt)}
+                                {sizeLabel}
                               </span>
                             </span>
                             {url && (

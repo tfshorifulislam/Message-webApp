@@ -12,9 +12,19 @@ export type PublicUser = {
   blockedByMe?: boolean;
 };
 
+export type UserPrivacySettings = {
+  showLastSeen: boolean;
+  showOnlineStatus: boolean;
+  showReadReceipts: boolean;
+  soundsEnabled: boolean;
+  desktopNotifications: boolean;
+  previewText: boolean;
+};
+
 export type AuthUser = PublicUser & {
   email: string;
   createdAt: string;
+  settings?: UserPrivacySettings;
 };
 
 export type ConversationRole = "admin" | "member";
@@ -65,6 +75,8 @@ export type Chat = {
   online: boolean;
   pinned: boolean;
   muted?: boolean;
+  archived?: boolean;
+  disappearingTtlSeconds?: number | null;
   participant: ChatParticipant | null;
   createdAt: string;
   updatedAt: string;
@@ -82,6 +94,21 @@ export type VoiceMessageMetadata = {
   url: string;
 };
 
+export type MessageAttachmentMetadata = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  url: string;
+};
+
+export type MessageReactionSummary = {
+  emoji: string;
+  count: number;
+  userIds: string[];
+  reactedByMe: boolean;
+};
+
 export type Message = {
   id: string;
   conversationId: string;
@@ -90,11 +117,27 @@ export type Message = {
   content: string;
   messageType: MessageContentType;
   voice?: VoiceMessageMetadata | null;
+  attachment?: MessageAttachmentMetadata | null;
+  reactions?: MessageReactionSummary[];
+  isPinned?: boolean;
+  pinnedBy?: string | null;
+  pinnedAt?: string | null;
+  isStarred?: boolean;
+  forwardedFromId?: string | null;
+  isForwarded?: boolean;
+  expiresAt?: string | null;
   localAudioUrl?: string;
+  localPreviewUrl?: string;
   status: MessageStatus;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+};
+
+export type AttachmentDraftPayload = {
+  file: Blob;
+  fileName: string;
+  mimeType: string;
 };
 
 export type VoiceDraftPayload = {
@@ -221,10 +264,14 @@ export type RightPannelProps = {
   isLoadingChats?: boolean;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onToggleMute: (conversationId: string, muted: boolean) => Promise<void>;
+  onToggleArchive?: (conversationId: string, archived: boolean) => Promise<void>;
   onMarkRead: (conversationId: string) => Promise<void>;
   onLeaveGroup: (conversationId: string) => Promise<void>;
   onDeleteGroup: (conversationId: string) => Promise<void>;
   onDeleteConversation: (conversationId: string) => Promise<void>;
+  onOpenStarredMessages?: () => void;
+  onOpenSettings?: () => void;
+  draftsByConversation?: Record<string, string>;
   onError: (message: string) => void;
 };
 
@@ -238,10 +285,12 @@ export type ChatConversationListProps = {
   emptyDescription?: string;
   onPinToggle?: (chat: Chat) => void;
   onMuteToggle?: (chat: Chat) => void;
+  onArchiveToggle?: (chat: Chat) => void;
   onMarkRead?: (chat: Chat) => void;
   onLeaveGroup?: (chat: Chat) => void;
   onDeleteGroup?: (chat: Chat) => void;
   onDeleteConversation?: (chat: Chat) => void;
+  draftsByConversation?: Record<string, string>;
   currentUserId?: string;
 };
 
@@ -258,15 +307,29 @@ export type ChatConversationViewProps = {
   onCancelReply?: () => void;
   onSendMessage: (content: string) => void;
   onSendVoiceMessage?: (voice: VoiceDraftPayload) => Promise<void> | void;
+  onSendAttachment?: (
+    attachment: AttachmentDraftPayload,
+    onProgress?: (percent: number) => void
+  ) => Promise<void> | void;
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
+  onToggleReaction?: (messageId: string, emoji: string) => Promise<void>;
+  onTogglePinMessage?: (messageId: string, pinned: boolean) => Promise<void>;
+  onToggleStarMessage?: (messageId: string, starred: boolean) => Promise<void>;
+  onForwardMessage?: (message: Message) => void;
   onTogglePin: (conversationId: string, pinned: boolean) => Promise<void>;
   onToggleMute?: (conversationId: string, muted: boolean) => Promise<void>;
+  onToggleArchive?: (conversationId: string, archived: boolean) => Promise<void>;
+  onSetDisappearing?: (conversationId: string, ttlSeconds: number | null) => Promise<void>;
   onAcceptRequest?: (conversationId: string) => Promise<void>;
   onRejectRequest?: (conversationId: string) => Promise<void>;
   onBlockUser?: (userId: string) => Promise<void>;
   onUnblockUser?: (userId: string) => Promise<void>;
+  onReportUser?: (userId: string, reason: string, details: string) => Promise<void>;
   onTypingChange?: (isTyping: boolean) => void;
+  draftValue?: string;
+  onDraftChange?: (value: string) => void;
+  wallpaperId?: string;
   onOpenConversationDetails?: () => void;
   onStartCall?: (callType: CallType) => void;
   onJoinGroupCall?: (callId: string) => void;
@@ -282,7 +345,13 @@ export type ChatConversationViewProps = {
 export type ChatMessageInputProps = {
   onSend: (message: string) => void;
   onSendVoice?: (voice: VoiceDraftPayload) => Promise<void> | void;
+  onSendAttachment?: (
+    attachment: AttachmentDraftPayload,
+    onProgress?: (percent: number) => void
+  ) => Promise<void> | void;
   onTypingChange?: (isTyping: boolean) => void;
+  draftValue?: string;
+  onDraftChange?: (value: string) => void;
   replyingTo?: Message | null;
   replySenderName?: string | null;
   onCancelReply?: () => void;
@@ -304,6 +373,11 @@ export type ChatMessageListProps = {
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onReplyMessage?: (message: Message) => void;
+  onToggleReaction?: (messageId: string, emoji: string) => Promise<void>;
+  onTogglePinMessage?: (messageId: string, pinned: boolean) => Promise<void>;
+  onToggleStarMessage?: (messageId: string, starred: boolean) => Promise<void>;
+  onForwardMessage?: (message: Message) => void;
+  highlightedMessageId?: string | null;
   hasOlderMessages?: boolean;
   isLoadingOlder?: boolean;
   onLoadOlder?: () => void;

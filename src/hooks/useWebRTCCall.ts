@@ -61,6 +61,8 @@ export function useWebRTCCall({
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const screenStreamRef = useRef<MediaStream | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callError, setCallError] = useState<string | null>(null);
   const [endReason, setEndReason] = useState<string | null>(null);
@@ -745,6 +747,58 @@ export function useWebRTCCall({
     };
   }, [cleanupMediaAndPeer, clearTimers]);
 
+  const stopScreenShare = useCallback(async () => {
+    const screenStream = screenStreamRef.current;
+    if (screenStream) {
+      screenStream.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+    }
+    const cameraTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
+    const sender = pcRef.current
+      ?.getSenders()
+      .find((s) => s.track?.kind === "video");
+    if (sender && cameraTrack) {
+      await sender.replaceTrack(cameraTrack).catch(() => {});
+    }
+    setIsScreenSharing(false);
+  }, []);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (isScreenSharing) {
+      await stopScreenShare();
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setCallError("Screen sharing is not supported in this browser.");
+      return;
+    }
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (!screenTrack) return;
+      screenStreamRef.current = displayStream;
+
+      const sender = pcRef.current
+        ?.getSenders()
+        .find((s) => s.track?.kind === "video");
+      if (sender) {
+        await sender.replaceTrack(screenTrack);
+      } else if (pcRef.current) {
+        pcRef.current.addTrack(screenTrack, displayStream);
+      }
+
+      screenTrack.onended = () => {
+        void stopScreenShare();
+      };
+      setIsScreenSharing(true);
+    } catch {
+      // User cancelled screen share prompt
+    }
+  }, [isScreenSharing, stopScreenShare]);
+
   return {
     callState,
     activeCall,
@@ -754,6 +808,7 @@ export function useWebRTCCall({
     isMuted,
     isCameraOff,
     isSwitchingCamera,
+    isScreenSharing,
     elapsedSeconds,
     callError,
     endReason,
@@ -767,5 +822,6 @@ export function useWebRTCCall({
     toggleMute,
     toggleCamera,
     switchCamera,
+    toggleScreenShare,
   };
 }

@@ -103,3 +103,29 @@ export async function unblockUser(userId: string): Promise<BlockRelationshipResu
   );
   return response.data;
 }
+
+
+export async function updateMySettings(
+  settings: Partial<import("@/types/chat").UserPrivacySettings>
+): Promise<import("@/types/chat").UserPrivacySettings> {
+  const response = await apiRequest<
+    DataResponse<import("@/types/chat").UserPrivacySettings>
+  >("/users/me/settings", {
+    method: "PATCH",
+    body: settings,
+  });
+  return response.data;
+}
+
+export async function reportUser(
+  userId: string,
+  input: { reason: string; details?: string; conversationId?: string }
+): Promise<{ id: string; createdAt: string }> {
+  const response = await apiRequest<
+    DataResponse<{ id: string; createdAt: string }>
+  >(`/users/${encodeURIComponent(userId)}/report`, {
+    method: "POST",
+    body: input,
+  });
+  return response.data;
+}

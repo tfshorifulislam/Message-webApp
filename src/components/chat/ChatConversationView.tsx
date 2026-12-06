@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Ban,
   Bell,
   BellOff,
+  Flag,
   History,
   Info,
   MoreVertical,
@@ -17,6 +20,7 @@ import {
   PinOff,
   Search,
   ShieldOff,
+  Timer,
   Users,
   Video,
   X,
@@ -39,6 +43,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { getWallpaperById } from "@/lib/wallpapers";
 import ChatMessageList from "./ChatMessageList";
 import ChatMessageInput from "./ChatMessageInput";
 import { ChatConversationViewProps } from "@/types/chat";
@@ -78,15 +83,26 @@ const ChatConversationView = ({
   onCancelReply,
   onSendMessage,
   onSendVoiceMessage,
+  onSendAttachment,
   onEditMessage,
   onDeleteMessage,
+  onToggleReaction,
+  onTogglePinMessage,
+  onToggleStarMessage,
+  onForwardMessage,
   onTogglePin,
   onToggleMute,
+  onToggleArchive,
+  onSetDisappearing,
   onAcceptRequest,
   onRejectRequest,
   onBlockUser,
   onUnblockUser,
+  onReportUser,
   onTypingChange,
+  draftValue = "",
+  onDraftChange,
+  wallpaperId = "default",
   onOpenConversationDetails,
   onStartCall,
   onJoinGroupCall,
@@ -108,6 +124,17 @@ const ChatConversationView = ({
     "block" | "unblock" | null
   >(null);
   const [blockBusy, setBlockBusy] = useState(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(
+    null
+  );
+  const [disappearingDialogOpen, setDisappearingDialogOpen] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("Spam");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const wallpaper = getWallpaperById(wallpaperId);
+  const pinnedMessages = messages.filter((m) => m.isPinned && !m.deletedAt);
+  const latestPinnedMessage = pinnedMessages[pinnedMessages.length - 1] ?? null;
   const isGroup = chat.type === "group";
   const incomingRequest = isIncomingMessageRequest(chat, currentUserId);
   const outgoingRequest = isOutgoingMessageRequest(chat, currentUserId);
@@ -163,7 +190,13 @@ const ChatConversationView = ({
       : messages;
 
   return (
-    <section className="chat-wallpaper flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+    <section
+      className={cn(
+        "flex h-full min-w-0 flex-1 flex-col overflow-hidden",
+        wallpaper.lightClass,
+        wallpaper.id !== "default" && `dark:${wallpaper.darkClass}`
+      )}
+    >
       {/* Floating Top Conversation Header */}
       <div
         className={cn(
@@ -231,6 +264,12 @@ const ChatConversationView = ({
                     <BellOff
                       className="size-3.5 shrink-0 text-muted-foreground"
                       aria-label="Muted notifications"
+                    />
+                  )}
+                  {chat.disappearingTtlSeconds && (
+                    <Timer
+                      className="size-3.5 shrink-0 text-primary"
+                      aria-label="Disappearing messages enabled"
                     />
                   )}
                 </span>
@@ -362,6 +401,32 @@ const ChatConversationView = ({
                       <BellOff className="size-4" />
                     )}
                     {chat.muted ? "Unmute notifications" : "Mute notifications"}
+                  </DropdownMenuItem>
+                )}
+                {onToggleArchive && (
+                  <DropdownMenuItem
+                    onClick={() => void onToggleArchive(chat.id, !chat.archived)}
+                  >
+                    {chat.archived ? (
+                      <ArchiveRestore className="size-4" />
+                    ) : (
+                      <Archive className="size-4" />
+                    )}
+                    {chat.archived ? "Unarchive chat" : "Archive chat"}
+                  </DropdownMenuItem>
+                )}
+                {onSetDisappearing && (
+                  <DropdownMenuItem
+                    onClick={() => setDisappearingDialogOpen(true)}
+                  >
+                    <Timer className="size-4" />
+                    Disappearing messages
+                  </DropdownMenuItem>
+                )}
+                {!isGroup && chat.participant && onReportUser && (
+                  <DropdownMenuItem onClick={() => setReportDialogOpen(true)}>
+                    <Flag className="size-4" />
+                    Report {chat.name}
                   </DropdownMenuItem>
                 )}
                 {!isGroup && chat.participant && blockedByMe && onUnblockUser && (
@@ -540,6 +605,46 @@ const ChatConversationView = ({
         </div>
       )}
 
+      {latestPinnedMessage && (
+        <div className={cn(CHAT_CONTENT_CONTAINER_CLASS, "shrink-0 pb-1")}>
+          <div className="flex items-center gap-2 rounded-2xl border border-black/[0.06] bg-white/95 px-3 py-2 shadow-sm dark:border-white/10 dark:bg-surface/95">
+            <Pin className="size-3.5 shrink-0 text-primary" />
+            <button
+              type="button"
+              onClick={() => {
+                setHighlightedMessageId(latestPinnedMessage.id);
+                setTimeout(() => setHighlightedMessageId(null), 2200);
+              }}
+              className="min-w-0 flex-1 cursor-pointer text-left"
+            >
+              <p className="text-[11px] font-semibold text-primary">
+                Pinned message
+                {pinnedMessages.length > 1 ? ` (${pinnedMessages.length})` : ""}
+              </p>
+              <p className="truncate text-xs text-foreground">
+                {latestPinnedMessage.messageType === "voice"
+                  ? "Voice message"
+                  : latestPinnedMessage.content}
+              </p>
+            </button>
+            {onTogglePinMessage && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() =>
+                  void onTogglePinMessage(latestPinnedMessage.id, false)
+                }
+                aria-label="Unpin message"
+                className="size-6 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Messages */}
       <ChatMessageList
         key={chat.id}
@@ -552,6 +657,11 @@ const ChatConversationView = ({
         onEditMessage={onEditMessage}
         onDeleteMessage={onDeleteMessage}
         onReplyMessage={onReplyMessage}
+        onToggleReaction={onToggleReaction}
+        onTogglePinMessage={onTogglePinMessage}
+        onToggleStarMessage={onToggleStarMessage}
+        onForwardMessage={onForwardMessage}
+        highlightedMessageId={highlightedMessageId}
         hasOlderMessages={hasOlderMessages}
         isLoadingOlder={isLoadingOlder}
         onLoadOlder={onLoadOlder}
@@ -683,7 +793,10 @@ const ChatConversationView = ({
           <ChatMessageInput
             onSend={onSendMessage}
             onSendVoice={onSendVoiceMessage}
+            onSendAttachment={onSendAttachment}
             onTypingChange={onTypingChange}
+            draftValue={draftValue}
+            onDraftChange={onDraftChange}
             replyingTo={replyingTo}
             replySenderName={replySenderName}
             onCancelReply={onCancelReply}
@@ -753,6 +866,114 @@ const ChatConversationView = ({
                 : blockActionConfirm === "unblock"
                   ? "Unblock"
                   : "Block"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={disappearingDialogOpen}
+        onOpenChange={setDisappearingDialogOpen}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Disappearing Messages</DialogTitle>
+            <DialogDescription>
+              New messages sent in this conversation will automatically disappear
+              after the selected duration.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 py-2">
+            {[
+              { label: "Off", value: null },
+              { label: "24 hours", value: 86_400 },
+              { label: "7 days", value: 604_800 },
+              { label: "90 days", value: 7_776_000 },
+            ].map((opt) => {
+              const active = (chat.disappearingTtlSeconds ?? null) === opt.value;
+              return (
+                <Button
+                  key={opt.label}
+                  type="button"
+                  variant={active ? "default" : "outline"}
+                  className="justify-between"
+                  onClick={async () => {
+                    await onSetDisappearing?.(chat.id, opt.value);
+                    setDisappearingDialogOpen(false);
+                  }}
+                >
+                  <span>{opt.label}</span>
+                  {active && <span className="text-xs">Active</span>}
+                </Button>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Report {chat.name}</DialogTitle>
+            <DialogDescription>
+              Submit a report for review. You can also block this user from the
+              conversation menu.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="flex flex-wrap gap-1.5">
+              {["Spam", "Harassment", "Impersonation", "Inappropriate content"].map(
+                (r) => (
+                  <Button
+                    key={r}
+                    type="button"
+                    size="sm"
+                    variant={reportReason === r ? "default" : "outline"}
+                    onClick={() => setReportReason(r)}
+                  >
+                    {r}
+                  </Button>
+                )
+              )}
+            </div>
+            <textarea
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              placeholder="Additional details (optional)..."
+              rows={3}
+              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/40"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setReportDialogOpen(false)}
+              disabled={reportBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={reportBusy || !chat.participant}
+              onClick={async () => {
+                if (!chat.participant) return;
+                setReportBusy(true);
+                try {
+                  await onReportUser?.(
+                    chat.participant.id,
+                    reportReason,
+                    reportDetails
+                  );
+                  setReportDetails("");
+                  setReportDialogOpen(false);
+                } finally {
+                  setReportBusy(false);
+                }
+              }}
+            >
+              {reportBusy ? "Submitting..." : "Submit Report"}
             </Button>
           </DialogFooter>
         </DialogContent>

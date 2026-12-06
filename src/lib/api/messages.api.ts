@@ -1,10 +1,11 @@
 import type {
   Message,
+  MessageReactionSummary,
   MessageStatus,
   PaginationMeta,
   SendMessageInput,
 } from "@/types/chat";
-import { API_BASE_URL, apiRequest } from "./client";
+import { API_BASE_URL, ApiError, apiRequest } from "./client";
 
 type ListMessagesResponse = {
   success: boolean;
@@ -181,5 +182,167 @@ export async function markMessageRead(
   >(`/messages/${encodeURIComponent(messageId)}/read`, {
     method: "PATCH",
   });
+  return response.data;
+}
+
+
+export function resolveAttachmentUrl(attachmentPath: string): string {
+  return resolveVoiceAudioUrl(attachmentPath);
+}
+
+export function sendAttachmentMessage(
+  conversationId: string,
+  input: {
+    file: Blob;
+    fileName: string;
+    mimeType: string;
+    replyToId?: string;
+  },
+  onProgress?: (percent: number) => void
+): Promise<Message> {
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams();
+    params.set("fileName", input.fileName || "attachment");
+    if (input.replyToId) {
+      params.set("replyToId", input.replyToId);
+    }
+
+    const url = `${API_BASE_URL}/conversations/${encodeURIComponent(
+      conversationId
+    )}/attachments?${params.toString()}`;
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader(
+      "Content-Type",
+      input.mimeType || input.file.type || "application/octet-stream"
+    );
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0 && onProgress) {
+        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText) as {
+          success?: boolean;
+          data?: Message;
+          message?: string;
+          code?: string;
+        };
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.data) {
+          onProgress?.(100);
+          resolve(parsed.data);
+          return;
+        }
+        reject(
+          new ApiError(
+            parsed.message || `Upload failed (${xhr.status})`,
+            xhr.status,
+            parsed.code
+          )
+        );
+      } catch {
+        reject(new ApiError(`Upload failed (${xhr.status})`, xhr.status));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new ApiError("Network error during file upload", 0));
+    };
+
+    xhr.send(input.file);
+  });
+}
+
+export async function toggleMessageReaction(
+  messageId: string,
+  emoji: string
+): Promise<{
+  messageId: string;
+  conversationId: string;
+  reactions: MessageReactionSummary[];
+}> {
+  const response = await apiRequest<
+    DataResponse<{
+      messageId: string;
+      conversationId: string;
+      reactions: MessageReactionSummary[];
+    }>
+  >(`/messages/${encodeURIComponent(messageId)}/reactions`, {
+    method: "POST",
+    body: { emoji },
+  });
+  return response.data;
+}
+
+export async function pinMessage(
+  messageId: string,
+  pinned: boolean
+): Promise<{
+  messageId: string;
+  conversationId: string;
+  isPinned: boolean;
+  pinnedBy: string | null;
+  pinnedAt: string | null;
+}> {
+  const response = await apiRequest<
+    DataResponse<{
+      messageId: string;
+      conversationId: string;
+      isPinned: boolean;
+      pinnedBy: string | null;
+      pinnedAt: string | null;
+    }>
+  >(`/messages/${encodeURIComponent(messageId)}/pin`, {
+    method: "PATCH",
+    body: { pinned },
+  });
+  return response.data;
+}
+
+export async function starMessage(
+  messageId: string
+): Promise<{ messageId: string; isStarred: boolean }> {
+  const response = await apiRequest<
+    DataResponse<{ messageId: string; isStarred: boolean }>
+  >(`/messages/${encodeURIComponent(messageId)}/star`, {
+    method: "POST",
+  });
+  return response.data;
+}
+
+export async function unstarMessage(
+  messageId: string
+): Promise<{ messageId: string; isStarred: boolean }> {
+  const response = await apiRequest<
+    DataResponse<{ messageId: string; isStarred: boolean }>
+  >(`/messages/${encodeURIComponent(messageId)}/star`, {
+    method: "DELETE",
+  });
+  return response.data;
+}
+
+export async function getStarredMessages(): Promise<Message[]> {
+  const response = await apiRequest<DataResponse<Message[]>>("/messages/starred", {
+    method: "GET",
+  });
+  return response.data;
+}
+
+export async function forwardMessage(
+  messageId: string,
+  conversationIds: string[]
+): Promise<Message[]> {
+  const response = await apiRequest<DataResponse<Message[]>>(
+    `/messages/${encodeURIComponent(messageId)}/forward`,
+    {
+      method: "POST",
+      body: { conversationIds },
+    }
+  );
   return response.data;
 }

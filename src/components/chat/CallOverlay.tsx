@@ -6,6 +6,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MonitorUp,
   Phone,
   PhoneOff,
   SwitchCamera,
@@ -33,6 +34,7 @@ type CallOverlayProps = {
   isMuted: boolean;
   isCameraOff: boolean;
   isSwitchingCamera?: boolean;
+  isScreenSharing?: boolean;
   elapsedSeconds: number;
   endReason: string | null;
   callError?: string | null;
@@ -44,6 +46,7 @@ type CallOverlayProps = {
   onToggleMute: () => void;
   onToggleCamera: () => void;
   onSwitchCamera: () => void;
+  onToggleScreenShare?: () => void;
 };
 
 function formatDuration(totalSeconds: number): string {
@@ -109,6 +112,7 @@ const CallOverlay = ({
   isMuted,
   isCameraOff,
   isSwitchingCamera = false,
+  isScreenSharing = false,
   elapsedSeconds,
   endReason,
   callError = null,
@@ -120,6 +124,7 @@ const CallOverlay = ({
   onToggleMute,
   onToggleCamera,
   onSwitchCamera,
+  onToggleScreenShare,
 }: CallOverlayProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -504,6 +509,16 @@ const CallOverlay = ({
                       )}
                     />
                   </ControlButton>
+
+                  {onToggleScreenShare && (
+                    <ControlButton
+                      label={isScreenSharing ? "Stop share" : "Share screen"}
+                      active={isScreenSharing}
+                      onClick={onToggleScreenShare}
+                    >
+                      <MonitorUp className="size-5" />
+                    </ControlButton>
+                  )}
                 </>
               )}
 

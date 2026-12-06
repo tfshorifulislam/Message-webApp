@@ -13,6 +13,9 @@ import ChatSarchModal from "./ChatSarchModal";
 import ChatConversationView from "./ChatConversationView";
 import CreateGroupModal from "./CreateGroupModal";
 import ConversationDetailsSidebar from "./ConversationDetailsSidebar";
+import ForwardMessageModal from "./ForwardMessageModal";
+import PrivacySettingsModal from "./PrivacySettingsModal";
+import StarredMessagesModal from "./StarredMessagesModal";
 import { useWebRTCCall } from "@/hooks/useWebRTCCall";
 import { useGroupWebRTCCall } from "@/hooks/useGroupWebRTCCall";
 import { notificationSounds } from "@/lib/audio/notificationSounds";
@@ -35,27 +38,38 @@ const GroupCallOverlay = dynamic(() => import("./GroupCallOverlay"), {
 import {
   acceptMessageRequest,
   ApiError,
+  archiveConversation,
   blockUser,
   createConversation,
   deleteConversation,
   deleteGroup,
   deleteMessage,
   editMessage,
+  forwardMessage,
   getConversation,
   getConversationCalls,
   getConversationParticipants,
   getMessages,
   getSocketAuthToken,
+  getUserByUsername,
   leaveGroup,
   listConversations,
   markConversationRead,
   muteConversation,
   pinConversation,
+  pinMessage,
   rejectMessageRequest,
+  reportUser,
+  sendAttachmentMessage,
   sendMessage,
   sendVoiceMessage,
+  setDisappearingMessages,
+  starMessage,
+  toggleMessageReaction,
   unblockUser,
+  unstarMessage,
   updateMyProfile,
+  updateMySettings,
 } from "@/lib/api";
 import {
   connectSocket,
@@ -85,14 +99,25 @@ import {
 } from "@/lib/socket";
 
 import type {
+  AttachmentDraftPayload,
   CallRecord,
   CallType,
   Chat,
   ConversationParticipant,
   Message,
   PublicUser,
+  UserPrivacySettings,
   VoiceDraftPayload,
 } from "@/types/chat";
+
+const DEFAULT_SETTINGS: UserPrivacySettings = {
+  showLastSeen: true,
+  showOnlineStatus: true,
+  showReadReceipts: true,
+  soundsEnabled: true,
+  desktopNotifications: true,
+  previewText: true,
+};
 
 function upsertMessageList(list: Message[], incoming: Message): Message[] {
   const index = list.findIndex((m) => m.id === incoming.id);
@@ -142,6 +167,24 @@ const ChatLayout = () => {
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
+  const [starredModalOpen, setStarredModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [draftsByConversation, setDraftsByConversation] = useState<
+    Record<string, string>
+  >(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("callink:drafts");
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [wallpaperId, setWallpaperId] = useState<string>(() => {
+    if (typeof window === "undefined") return "default";
+    return window.localStorage.getItem("callink:wallpaper") || "default";
+  });
 
   const selectedChatIdRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
@@ -867,12 +910,90 @@ const ChatLayout = () => {
       );
     };
 
+    const handleReactionUpdated = (payload: {
+      messageId: string;
+      conversationId: string;
+      reactions: { emoji: string; count: number; userIds: string[] }[];
+    }) => {
+      const uid = currentUserIdRef.current ?? "";
+      const mapped = payload.reactions.map((r) => ({
+        ...r,
+        reactedByMe: r.userIds.includes(uid),
+      }));
+      setMessages((prev) => ({
+        ...prev,
+        [payload.conversationId]: (prev[payload.conversationId] ?? []).map((m) =>
+          m.id === payload.messageId ? { ...m, reactions: mapped } : m
+        ),
+      }));
+    };
+
+    const handlePinUpdated = (payload: {
+      messageId: string;
+      conversationId: string;
+      isPinned: boolean;
+      pinnedBy: string | null;
+      pinnedAt: string | null;
+    }) => {
+      setMessages((prev) => ({
+        ...prev,
+        [payload.conversationId]: (prev[payload.conversationId] ?? []).map((m) =>
+          m.id === payload.messageId
+            ? {
+                ...m,
+                isPinned: payload.isPinned,
+                pinnedBy: payload.pinnedBy,
+                pinnedAt: payload.pinnedAt,
+              }
+            : m
+        ),
+      }));
+    };
+
+    const handleArchiveUpdated = (payload: {
+      conversationId: string;
+      archived: boolean;
+    }) => {
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === payload.conversationId
+            ? { ...c, archived: payload.archived }
+            : c
+        )
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, archived: payload.archived }
+          : prev
+      );
+    };
+
+    const handleDisappearingUpdated = (payload: {
+      conversationId: string;
+      disappearingTtlSeconds: number | null;
+    }) => {
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === payload.conversationId
+            ? { ...c, disappearingTtlSeconds: payload.disappearingTtlSeconds }
+            : c
+        )
+      );
+      setSelectedChat((prev) =>
+        prev && prev.id === payload.conversationId
+          ? { ...prev, disappearingTtlSeconds: payload.disappearingTtlSeconds }
+          : prev
+      );
+    };
+
     socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_UPDATED, handleMessageUpdated);
     socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
     socket.on(SOCKET_EVENTS.MESSAGE_STATUS, handleMessageStatus);
+    socket.on(SOCKET_EVENTS.MESSAGE_REACTION_UPDATED, handleReactionUpdated);
+    socket.on(SOCKET_EVENTS.MESSAGE_PIN_UPDATED, handlePinUpdated);
     socket.on(SOCKET_EVENTS.CONVERSATION_READ, handleConversationRead);
     socket.on(SOCKET_EVENTS.CONVERSATION_DELETED, handleConversationDeleted);
     socket.on(
@@ -882,6 +1003,14 @@ const ChatLayout = () => {
     socket.on(
       SOCKET_EVENTS.CONVERSATION_MUTE_UPDATED,
       handleConversationMuteUpdated
+    );
+    socket.on(
+      SOCKET_EVENTS.CONVERSATION_ARCHIVE_UPDATED,
+      handleArchiveUpdated
+    );
+    socket.on(
+      SOCKET_EVENTS.CONVERSATION_DISAPPEARING_UPDATED,
+      handleDisappearingUpdated
     );
     socket.on(SOCKET_EVENTS.RELATIONSHIP_UPDATED, handleRelationshipUpdated);
     socket.on(SOCKET_EVENTS.TYPING_START, handleTypingStart);
@@ -904,6 +1033,8 @@ const ChatLayout = () => {
       socket.off(SOCKET_EVENTS.MESSAGE_UPDATED, handleMessageUpdated);
       socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
       socket.off(SOCKET_EVENTS.MESSAGE_STATUS, handleMessageStatus);
+      socket.off(SOCKET_EVENTS.MESSAGE_REACTION_UPDATED, handleReactionUpdated);
+      socket.off(SOCKET_EVENTS.MESSAGE_PIN_UPDATED, handlePinUpdated);
       socket.off(SOCKET_EVENTS.CONVERSATION_READ, handleConversationRead);
       socket.off(SOCKET_EVENTS.CONVERSATION_DELETED, handleConversationDeleted);
       socket.off(
@@ -913,6 +1044,14 @@ const ChatLayout = () => {
       socket.off(
         SOCKET_EVENTS.CONVERSATION_MUTE_UPDATED,
         handleConversationMuteUpdated
+      );
+      socket.off(
+        SOCKET_EVENTS.CONVERSATION_ARCHIVE_UPDATED,
+        handleArchiveUpdated
+      );
+      socket.off(
+        SOCKET_EVENTS.CONVERSATION_DISAPPEARING_UPDATED,
+        handleDisappearingUpdated
       );
       socket.off(SOCKET_EVENTS.RELATIONSHIP_UPDATED, handleRelationshipUpdated);
       socket.off(SOCKET_EVENTS.TYPING_START, handleTypingStart);
@@ -1068,6 +1207,25 @@ const ChatLayout = () => {
 
     await handleSelectChat(conversation);
   };
+
+  const handledDeepLinkRef = useRef(false);
+  useEffect(() => {
+    if (
+      handledDeepLinkRef.current ||
+      authStatus !== "authenticated" ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const targetUsername = params.get("chat")?.replace(/^@+/, "").trim();
+    if (!targetUsername) return;
+    handledDeepLinkRef.current = true;
+    void getUserByUsername(targetUsername)
+      .then((user) => handleSelectUser(user))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authStatus]);
 
   const handleGroupCreated = async (group: Chat) => {
     setChats((prev) => {
@@ -1439,6 +1597,184 @@ const ChatLayout = () => {
     );
   };
 
+  const handleToggleArchive = async (
+    conversationId: string,
+    archived: boolean
+  ) => {
+    await archiveConversation(conversationId, archived);
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === conversationId ? { ...chat, archived } : chat
+      )
+    );
+    setSelectedChat((prev) =>
+      prev && prev.id === conversationId ? { ...prev, archived } : prev
+    );
+  };
+
+  const handleSetDisappearing = async (
+    conversationId: string,
+    ttlSeconds: number | null
+  ) => {
+    const res = await setDisappearingMessages(conversationId, ttlSeconds);
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === conversationId
+          ? { ...chat, disappearingTtlSeconds: res.disappearingTtlSeconds }
+          : chat
+      )
+    );
+    setSelectedChat((prev) =>
+      prev && prev.id === conversationId
+        ? { ...prev, disappearingTtlSeconds: res.disappearingTtlSeconds }
+        : prev
+    );
+  };
+
+  const handleDraftChange = useCallback(
+    (conversationId: string, value: string) => {
+      setDraftsByConversation((prev) => {
+        const next = { ...prev };
+        if (value) {
+          next[conversationId] = value;
+        } else {
+          delete next[conversationId];
+        }
+        try {
+          window.localStorage.setItem("callink:drafts", JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleChangeWallpaper = useCallback((id: string) => {
+    setWallpaperId(id);
+    try {
+      window.localStorage.setItem("callink:wallpaper", id);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSendAttachment = async (
+    draft: AttachmentDraftPayload,
+    onProgress?: (percent: number) => void
+  ) => {
+    if (!selectedChat) return;
+    const convId = selectedChat.id;
+    const replyToId = replyingTo?.id;
+    setReplyingTo(null);
+
+    const created = await sendAttachmentMessage(
+      convId,
+      { ...draft, replyToId },
+      onProgress
+    );
+    setMessages((prev) => ({
+      ...prev,
+      [convId]: upsertMessageList(prev[convId] ?? [], created),
+    }));
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === convId
+          ? {
+              ...c,
+              lastMessage: created.content,
+              lastMessageAt: created.createdAt,
+            }
+          : c
+      )
+    );
+  };
+
+  const handleToggleReaction = async (messageId: string, emoji: string) => {
+    const res = await toggleMessageReaction(messageId, emoji);
+    setMessages((prev) => ({
+      ...prev,
+      [res.conversationId]: (prev[res.conversationId] ?? []).map((m) =>
+        m.id === res.messageId ? { ...m, reactions: res.reactions } : m
+      ),
+    }));
+  };
+
+  const handleTogglePinMessage = async (messageId: string, pinned: boolean) => {
+    const res = await pinMessage(messageId, pinned);
+    setMessages((prev) => ({
+      ...prev,
+      [res.conversationId]: (prev[res.conversationId] ?? []).map((m) =>
+        m.id === res.messageId
+          ? {
+              ...m,
+              isPinned: res.isPinned,
+              pinnedBy: res.pinnedBy,
+              pinnedAt: res.pinnedAt,
+            }
+          : m
+      ),
+    }));
+  };
+
+  const handleToggleStarMessage = async (
+    messageId: string,
+    starred: boolean
+  ) => {
+    if (starred) {
+      await starMessage(messageId);
+    } else {
+      await unstarMessage(messageId);
+    }
+    setMessages((prev) => {
+      const next: Record<string, Message[]> = {};
+      for (const [cid, list] of Object.entries(prev)) {
+        next[cid] = list.map((m) =>
+          m.id === messageId ? { ...m, isStarred: starred } : m
+        );
+      }
+      return next;
+    });
+  };
+
+  const handleForwardMessage = async (
+    messageId: string,
+    conversationIds: string[]
+  ) => {
+    const createdList = await forwardMessage(messageId, conversationIds);
+    for (const created of createdList) {
+      setMessages((prev) => ({
+        ...prev,
+        [created.conversationId]: upsertMessageList(
+          prev[created.conversationId] ?? [],
+          created
+        ),
+      }));
+    }
+  };
+
+  const handleReportUser = async (
+    userId: string,
+    reason: string,
+    details: string
+  ) => {
+    await reportUser(userId, {
+      reason,
+      details,
+      conversationId: selectedChat?.id,
+    });
+  };
+
+  const handleUpdateSettings = async (
+    partial: Partial<UserPrivacySettings>
+  ) => {
+    const updated = await updateMySettings(partial);
+    if (currentUser) {
+      setCurrentUser({ ...currentUser, settings: updated });
+    }
+  };
+
   const handleAcceptRequest = async (conversationId: string) => {
     try {
       const updated = await acceptMessageRequest(conversationId);
@@ -1672,10 +2008,14 @@ const ChatLayout = () => {
             isLoadingChats={isLoadingChats}
             onTogglePin={handleTogglePin}
             onToggleMute={handleToggleMute}
+            onToggleArchive={handleToggleArchive}
             onMarkRead={handleMarkRead}
             onLeaveGroup={handleLeaveGroup}
             onDeleteGroup={handleDeleteGroup}
             onDeleteConversation={handleDeleteConversation}
+            onOpenStarredMessages={() => setStarredModalOpen(true)}
+            onOpenSettings={() => setSettingsModalOpen(true)}
+            draftsByConversation={draftsByConversation}
             onError={setErrorBanner}
           />
         </div>
@@ -1705,15 +2045,26 @@ const ChatLayout = () => {
               onCancelReply={() => setReplyingTo(null)}
               onSendMessage={handleSendMessage}
               onSendVoiceMessage={handleSendVoiceMessage}
+              onSendAttachment={handleSendAttachment}
               onEditMessage={handleEditMessage}
               onDeleteMessage={handleDeleteMessage}
+              onToggleReaction={handleToggleReaction}
+              onTogglePinMessage={handleTogglePinMessage}
+              onToggleStarMessage={handleToggleStarMessage}
+              onForwardMessage={setForwardingMessage}
               onTogglePin={handleTogglePin}
               onToggleMute={handleToggleMute}
+              onToggleArchive={handleToggleArchive}
+              onSetDisappearing={handleSetDisappearing}
               onAcceptRequest={handleAcceptRequest}
               onRejectRequest={handleRejectRequest}
               onBlockUser={handleBlockUser}
               onUnblockUser={handleUnblockUser}
+              onReportUser={handleReportUser}
               onTypingChange={handleTypingChange}
+              draftValue={draftsByConversation[selectedChat.id] ?? ""}
+              onDraftChange={(val) => handleDraftChange(selectedChat.id, val)}
+              wallpaperId={wallpaperId}
               onOpenConversationDetails={() => setConversationDetailsOpen(true)}
               onStartCall={handleStartCall}
               onJoinGroupCall={(callId) => void groupCall.joinGroupCall({ callId })}
@@ -1831,6 +2182,7 @@ const ChatLayout = () => {
         isMuted={webRtcCall.isMuted}
         isCameraOff={webRtcCall.isCameraOff}
         isSwitchingCamera={webRtcCall.isSwitchingCamera}
+        isScreenSharing={webRtcCall.isScreenSharing}
         elapsedSeconds={webRtcCall.elapsedSeconds}
         endReason={webRtcCall.endReason}
         callError={webRtcCall.callError}
@@ -1842,6 +2194,37 @@ const ChatLayout = () => {
         onToggleMute={webRtcCall.toggleMute}
         onToggleCamera={webRtcCall.toggleCamera}
         onSwitchCamera={() => void webRtcCall.switchCamera()}
+        onToggleScreenShare={() => void webRtcCall.toggleScreenShare()}
+      />
+
+      <ForwardMessageModal
+        open={Boolean(forwardingMessage)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setForwardingMessage(null);
+        }}
+        message={forwardingMessage}
+        chats={chats}
+        onForward={handleForwardMessage}
+      />
+
+      <StarredMessagesModal
+        open={starredModalOpen}
+        onOpenChange={setStarredModalOpen}
+        chats={chats}
+        onSelectConversation={(convId) => {
+          const target = chats.find((c) => c.id === convId);
+          if (target) void handleSelectChat(target);
+        }}
+        onUnstar={(msgId) => handleToggleStarMessage(msgId, false)}
+      />
+
+      <PrivacySettingsModal
+        open={settingsModalOpen}
+        onOpenChange={setSettingsModalOpen}
+        settings={currentUser.settings ?? DEFAULT_SETTINGS}
+        wallpaperId={wallpaperId}
+        onChangeWallpaper={handleChangeWallpaper}
+        onUpdateSettings={handleUpdateSettings}
       />
 
       {/* Group Audio/Video Call Overlay */}

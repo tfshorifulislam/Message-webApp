@@ -8,13 +8,19 @@ import {
   CheckCheck,
   Clock3,
   CornerUpLeft,
+  Forward,
   Loader2,
   MessageCircle,
   Pencil,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
+  Pin,
+  PinOff,
   Reply,
+  SmilePlus,
+  Star,
+  Timer,
   Trash2,
   Video,
   X,
@@ -30,7 +36,10 @@ import {
   isFinalizedCall,
 } from "@/lib/callDisplay";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
+import MessageAttachmentView from "./MessageAttachmentView";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
+
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 function dateKey(iso: string): string {
   const date = new Date(iso);
@@ -103,6 +112,11 @@ const ChatMessageList = ({
   onEditMessage,
   onDeleteMessage,
   onReplyMessage,
+  onToggleReaction,
+  onTogglePinMessage,
+  onToggleStarMessage,
+  onForwardMessage,
+  highlightedMessageId = null,
   hasOlderMessages = false,
   isLoadingOlder = false,
   onLoadOlder,
@@ -110,6 +124,9 @@ const ChatMessageList = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [reactionPickerForId, setReactionPickerForId] = useState<string | null>(
+    null
+  );
   const [isNearBottom, setIsNearBottom] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -261,6 +278,16 @@ const ChatMessageList = ({
     wasLoadingOlderRef.current = isLoadingOlder;
     return undefined;
   }, [isLoadingOlder]);
+
+  useEffect(() => {
+    if (!highlightedMessageId || !scrollRef.current) return;
+    const target = scrollRef.current.querySelector(
+      `[data-message-id="${highlightedMessageId}"]`
+    );
+    if (target instanceof HTMLElement) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightedMessageId]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -504,13 +531,172 @@ const ChatMessageList = ({
                 : participantsById.get(repliedMessage.senderId) || "Member"
               : null;
 
+            const reactions = message.reactions ?? [];
+            const isHighlighted = highlightedMessageId === message.id;
+            const renderActionButtons = () => (
+              <div className="relative flex shrink-0 items-center gap-0.5 self-center opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
+                {onToggleReaction && (
+                  <div className="relative">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
+                      onClick={() =>
+                        setReactionPickerForId((prev) =>
+                          prev === message.id ? null : message.id
+                        )
+                      }
+                      aria-label="React to message"
+                      title="React"
+                    >
+                      <SmilePlus className="size-3.5" />
+                    </Button>
+                    {reactionPickerForId === message.id && (
+                      <div
+                        className={cn(
+                          "absolute bottom-8 z-20 flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-1 shadow-lg",
+                          isMine ? "right-0" : "left-0"
+                        )}
+                      >
+                        {QUICK_REACTIONS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              setReactionPickerForId(null);
+                              void onToggleReaction(message.id, emoji);
+                            }}
+                            className="cursor-pointer rounded-full p-1 text-base leading-none transition-transform hover:scale-125"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {onReplyMessage && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    onClick={() => onReplyMessage(message)}
+                    aria-label="Reply to message"
+                    title="Reply"
+                  >
+                    {isMine ? (
+                      <Reply className="size-3.5" />
+                    ) : (
+                      <CornerUpLeft className="size-3.5" />
+                    )}
+                  </Button>
+                )}
+                {onForwardMessage && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    onClick={() => onForwardMessage(message)}
+                    aria-label="Forward message"
+                    title="Forward"
+                  >
+                    <Forward className="size-3.5" />
+                  </Button>
+                )}
+                {onToggleStarMessage && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className={cn(
+                      "size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 shadow-sm",
+                      message.isStarred
+                        ? "text-amber-500"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() =>
+                      void onToggleStarMessage(message.id, !message.isStarred)
+                    }
+                    aria-label={message.isStarred ? "Unstar message" : "Star message"}
+                    title={message.isStarred ? "Unstar" : "Star"}
+                  >
+                    <Star
+                      className={cn(
+                        "size-3.5",
+                        message.isStarred && "fill-current"
+                      )}
+                    />
+                  </Button>
+                )}
+                {onTogglePinMessage && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className={cn(
+                      "size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 shadow-sm",
+                      message.isPinned
+                        ? "text-primary"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() =>
+                      void onTogglePinMessage(message.id, !message.isPinned)
+                    }
+                    aria-label={message.isPinned ? "Unpin message" : "Pin message"}
+                    title={message.isPinned ? "Unpin" : "Pin"}
+                  >
+                    {message.isPinned ? (
+                      <PinOff className="size-3.5" />
+                    ) : (
+                      <Pin className="size-3.5" />
+                    )}
+                  </Button>
+                )}
+                {isMine &&
+                  message.messageType === "text" &&
+                  !message.attachment && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
+                      onClick={() => startEdit(message.id, message.content)}
+                      disabled={submittingId === message.id}
+                      aria-label="Edit message"
+                      title="Edit"
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                  )}
+                {isMine && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-destructive"
+                    onClick={() => void handleDelete(message.id)}
+                    disabled={submittingId === message.id}
+                    aria-label="Delete message"
+                    title="Delete"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            );
+
             return (
               <div
                 key={row.key}
+                data-message-id={message.id}
                 className={cn(
                   "group flex w-full items-end gap-1.5 sm:gap-2",
                   isMine ? "justify-end" : "justify-start",
-                  row.isLast && "message-in"
+                  row.isLast && "message-in",
+                  isHighlighted && "rounded-2xl ring-2 ring-primary/70 ring-offset-2"
                 )}
               >
                 {!isMine && isGroup && (
@@ -532,49 +718,7 @@ const ChatMessageList = ({
                   </div>
                 )}
 
-                {isMine && !isDeleted && !isEditing && (
-                  <div className="flex shrink-0 items-center gap-1 self-center opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
-                    {onReplyMessage && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                        onClick={() => onReplyMessage(message)}
-                        aria-label="Reply to message"
-                        title="Reply"
-                      >
-                        <Reply className="size-3.5" />
-                      </Button>
-                    )}
-                    {message.messageType !== "voice" && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-foreground"
-                        onClick={() => startEdit(message.id, message.content)}
-                        disabled={submittingId === message.id}
-                        aria-label="Edit message"
-                        title="Edit"
-                      >
-                        <Pencil className="size-3.5" />
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="size-7 cursor-pointer rounded-full border border-border/60 bg-surface/90 text-muted-foreground shadow-sm hover:text-destructive"
-                      onClick={() => void handleDelete(message.id)}
-                      disabled={submittingId === message.id}
-                      aria-label="Delete message"
-                      title="Delete"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
-                )}
+                {isMine && !isDeleted && !isEditing && renderActionButtons()}
 
                 <div
                   className={cn(
@@ -587,6 +731,13 @@ const ChatMessageList = ({
                   {!isMine && isGroup && row.showSender && (
                     <p className="mb-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                       {senderName}
+                    </p>
+                  )}
+
+                  {message.isForwarded && !isDeleted && (
+                    <p className="mb-1 flex items-center gap-1 text-[10px] font-medium italic opacity-70">
+                      <Forward className="size-3" />
+                      Forwarded
                     </p>
                   )}
 
@@ -667,10 +818,50 @@ const ChatMessageList = ({
                       isMine={isMine}
                       isSending={message.status === "sending"}
                     />
+                  ) : message.attachment || message.localPreviewUrl ? (
+                    <div className="space-y-1.5">
+                      <MessageAttachmentView
+                        attachment={message.attachment}
+                        localPreviewUrl={message.localPreviewUrl}
+                        isImage={message.messageType === "image"}
+                        isMine={isMine}
+                        isSending={message.status === "sending"}
+                      />
+                      {message.content &&
+                        message.content !== message.attachment?.fileName && (
+                          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                            {message.content}
+                          </p>
+                        )}
+                    </div>
                   ) : (
                     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
                       {message.content}
                     </p>
+                  )}
+
+                  {reactions.length > 0 && !isDeleted && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {reactions.map((r) => (
+                        <button
+                          key={r.emoji}
+                          type="button"
+                          onClick={() =>
+                            onToggleReaction &&
+                            void onToggleReaction(message.id, r.emoji)
+                          }
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors",
+                            r.reactedByMe
+                              ? "border-primary/60 bg-primary/20 text-foreground"
+                              : "border-border/70 bg-surface/80 text-muted-foreground hover:bg-surface"
+                          )}
+                        >
+                          <span>{r.emoji}</span>
+                          <span className="tabular-nums">{r.count}</span>
+                        </button>
+                      ))}
+                    </div>
                   )}
 
                   <div
@@ -681,6 +872,21 @@ const ChatMessageList = ({
                         : "text-muted-foreground"
                     )}
                   >
+                    {message.isPinned && !isDeleted && (
+                      <Pin className="size-2.5" aria-label="Pinned" />
+                    )}
+                    {message.isStarred && !isDeleted && (
+                      <Star
+                        className="size-2.5 fill-amber-500 text-amber-500"
+                        aria-label="Starred"
+                      />
+                    )}
+                    {message.expiresAt && !isDeleted && (
+                      <Timer
+                        className="size-2.5"
+                        aria-label="Disappearing message"
+                      />
+                    )}
                     {isEdited && <span className="italic">edited</span>}
                     <span>{formatTime(message.createdAt)}</span>
                     {isMine && !isDeleted && (
@@ -689,19 +895,7 @@ const ChatMessageList = ({
                   </div>
                 </div>
 
-                {!isMine && !isDeleted && onReplyMessage && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-7 shrink-0 cursor-pointer self-center rounded-full border border-border/60 bg-surface/90 text-muted-foreground opacity-100 shadow-sm transition-opacity hover:text-foreground focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100"
-                    onClick={() => onReplyMessage(message)}
-                    aria-label="Reply to message"
-                    title="Reply"
-                  >
-                    <CornerUpLeft className="size-3.5" />
-                  </Button>
-                )}
+                {!isMine && !isDeleted && !isEditing && renderActionButtons()}
               </div>
             );
           })}
