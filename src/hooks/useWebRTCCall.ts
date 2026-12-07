@@ -8,6 +8,7 @@ import {
   isE2EESupported,
   LocalVideoTrack,
   Participant,
+  RemoteTrackPublication,
   Room,
   RoomEvent,
   Track,
@@ -38,6 +39,16 @@ import {
   getProfileByLevel,
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
+import {
+  applyPreferredRemoteVideoQuality,
+  buildLiveKitRoomOptions,
+  HD_AUDIO_CAPTURE_CONSTRAINTS,
+  HD_VIDEO_CAPTURE_CONSTRAINTS,
+} from "@/lib/webrtc/livekitConfig";
+import {
+  collectRoomMediaStats,
+  type CallMediaStatsSnapshot,
+} from "@/lib/webrtc/callStats";
 import { normalizeAudioLevel } from "@/lib/webrtc/voiceActivity";
 import { ringtoneController } from "@/lib/webrtc/ringtone";
 import { resolveDirectRingtoneMode } from "@/lib/conversationMute";
@@ -103,7 +114,10 @@ export function useWebRTCCall({
   >([]);
   const [activeAudioOutputId, setActiveAudioOutputId] = useState<string>("");
   const [videoQuality, setVideoQuality] = useState<VideoQualityProfile>(() =>
-    getProfileByLevel("very_good")
+    getProfileByLevel("excellent")
+  );
+  const [callStats, setCallStats] = useState<CallMediaStatsSnapshot | null>(
+    null
   );
   const [localAudioLevel, setLocalAudioLevel] = useState(0);
   const [remoteAudioLevel, setRemoteAudioLevel] = useState(0);
@@ -117,6 +131,8 @@ export function useWebRTCCall({
   const isSwitchingCameraRef = useRef(false);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioLevelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const statsTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastStatsRef = useRef<CallMediaStatsSnapshot | null>(null);
   const endedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCallRecordFinalizedRef = useRef(onCallRecordFinalized);
 
@@ -148,6 +164,10 @@ export function useWebRTCCall({
     if (audioLevelTimerRef.current) {
       clearInterval(audioLevelTimerRef.current);
       audioLevelTimerRef.current = null;
+    }
+    if (statsTimerRef.current) {
+      clearInterval(statsTimerRef.current);
+      statsTimerRef.current = null;
     }
     if (endedResetTimerRef.current) {
       clearTimeout(endedResetTimerRef.current);
@@ -249,7 +269,9 @@ export function useWebRTCCall({
     void disconnectRoom();
     setLocalStream(null);
     setRemoteStream(null);
-    setVideoQuality(getProfileByLevel("very_good"));
+    setVideoQuality(getProfileByLevel("excellent"));
+    setCallStats(null);
+    lastStatsRef.current = null;
     setIsMuted(false);
     setIsCameraOff(false);
     setIsSwitchingCamera(false);
@@ -329,31 +351,13 @@ export function useWebRTCCall({
         }
       }
 
-      const room = new Room({
-        adaptiveStream: true,
-        dynacast: true,
-        stopLocalTrackOnUnpublish: true,
-        ...(e2eeOptions ? { e2ee: e2eeOptions } : {}),
-        videoCaptureDefaults: {
-          facingMode: input.cameraFacing,
-          resolution: VideoPresets.h720.resolution,
-        },
-        publishDefaults: {
-          simulcast: true,
-          videoSimulcastLayers: [
-            VideoPresets.h180,
-            VideoPresets.h360,
-            VideoPresets.h720,
-          ],
-          videoEncoding: {
-            maxBitrate: 1_800_000,
-            maxFramerate: 30,
-          },
-          audioPreset: {
-            maxBitrate: 48_000,
-          },
-        },
-      });
+      const room = new Room(
+        buildLiveKitRoomOptions({
+          cameraFacing: input.cameraFacing,
+          isGroup: false,
+          e2eeOptions,
+        })
+      );
 
       roomRef.current = room;
       const handleSync = () => syncFromRoom(room);
@@ -396,6 +400,19 @@ export function useWebRTCCall({
           clearInterval(audioLevelTimerRef.current);
         }
         audioLevelTimerRef.current = setInterval(syncAudioLevels, 80);
+
+        if (statsTimerRef.current) {
+          clearInterval(statsTimerRef.current);
+        }
+        statsTimerRef.current = setInterval(() => {
+          void collectRoomMediaStats(room, lastStatsRef.current).then(
+            (snap) => {
+              if (!snap) return;
+              lastStatsRef.current = snap;
+              setCallStats(snap);
+            }
+          );
+        }, 2000);
       });
 
       room.on(RoomEvent.ActiveSpeakersChanged, syncAudioLevels);
@@ -405,7 +422,12 @@ export function useWebRTCCall({
         setPeerDisconnected(true);
         handleSync();
       });
-      room.on(RoomEvent.TrackSubscribed, handleSync);
+      room.on(RoomEvent.TrackSubscribed, (_track, publication) => {
+        if (publication instanceof RemoteTrackPublication) {
+          applyPreferredRemoteVideoQuality(publication, 1);
+        }
+        handleSync();
+      });
       room.on(RoomEvent.TrackUnsubscribed, handleSync);
       room.on(RoomEvent.TrackMuted, handleSync);
       room.on(RoomEvent.TrackUnmuted, handleSync);
@@ -509,18 +531,12 @@ export function useWebRTCCall({
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
+          audio: HD_AUDIO_CAPTURE_CONSTRAINTS,
           video:
             callType === "video"
               ? {
                   facingMode: cameraFacing,
-                  width: { ideal: 1280 },
-                  height: { ideal: 720 },
-                  frameRate: { ideal: 30 },
+                  ...HD_VIDEO_CAPTURE_CONSTRAINTS,
                 }
               : false,
         });
@@ -719,7 +735,10 @@ export function useWebRTCCall({
         let switched = false;
         if (videoTrack && videoTrack instanceof LocalVideoTrack) {
           try {
-            await videoTrack.restartTrack({ facingMode: nextFacing });
+            await videoTrack.restartTrack({
+              facingMode: nextFacing,
+              resolution: VideoPresets.h1080.resolution,
+            });
             switched = true;
           } catch {
             // Fall back to cycling videoinput devices (e.g. desktop multi-cam)
@@ -989,6 +1008,7 @@ export function useWebRTCCall({
     audioOutputDevices,
     activeAudioOutputId,
     videoQuality,
+    callStats,
     localAudioLevel,
     remoteAudioLevel,
     clearCallError: () => setCallError(null),

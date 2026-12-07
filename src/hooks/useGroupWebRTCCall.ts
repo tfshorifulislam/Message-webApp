@@ -40,6 +40,14 @@ import {
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
 import {
+  applyPreferredRemoteVideoQuality,
+  buildLiveKitRoomOptions,
+} from "@/lib/webrtc/livekitConfig";
+import {
+  collectRoomMediaStats,
+  type CallMediaStatsSnapshot,
+} from "@/lib/webrtc/callStats";
+import {
   haveAudioLevelsChanged,
   readRoomAudioLevels,
 } from "@/lib/webrtc/voiceActivity";
@@ -134,7 +142,10 @@ export function useGroupWebRTCCall({
   const [callError, setCallError] = useState<string | null>(null);
   const [endReason, setEndReason] = useState<string | null>(null);
   const [videoQuality, setVideoQuality] = useState<VideoQualityProfile>(() =>
-    getProfileByLevel("good")
+    getProfileByLevel("excellent")
+  );
+  const [callStats, setCallStats] = useState<CallMediaStatsSnapshot | null>(
+    null
   );
   const [audioOutputDevices, setAudioOutputDevices] = useState<MediaDeviceInfo[]>(
     []
@@ -151,6 +162,8 @@ export function useGroupWebRTCCall({
   const isSwitchingCameraRef = useRef(false);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioLevelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const statsTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastStatsRef = useRef<CallMediaStatsSnapshot | null>(null);
   const endedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCallRecordFinalizedRef = useRef(onCallRecordFinalized);
 
@@ -186,6 +199,10 @@ export function useGroupWebRTCCall({
     if (audioLevelTimerRef.current) {
       clearInterval(audioLevelTimerRef.current);
       audioLevelTimerRef.current = null;
+    }
+    if (statsTimerRef.current) {
+      clearInterval(statsTimerRef.current);
+      statsTimerRef.current = null;
     }
     if (endedResetTimerRef.current) {
       clearTimeout(endedResetTimerRef.current);
@@ -275,6 +292,8 @@ export function useGroupWebRTCCall({
     setLocalStream(null);
     setRemoteStreams({});
     setParticipants([]);
+    setCallStats(null);
+    lastStatsRef.current = null;
     setSpeakingUsers({});
     setAudioLevels({});
     setIsMuted(false);
@@ -371,39 +390,39 @@ export function useGroupWebRTCCall({
         }
       }
 
-      const room = new Room({
-        adaptiveStream: true,
-        dynacast: true,
-        stopLocalTrackOnUnpublish: true,
-        ...(e2eeOptions ? { e2ee: e2eeOptions } : {}),
-        videoCaptureDefaults: {
-          facingMode: "user",
-          resolution: VideoPresets.h720.resolution,
-        },
-        publishDefaults: {
-          simulcast: true,
-          videoSimulcastLayers: [
-            VideoPresets.h180,
-            VideoPresets.h360,
-            VideoPresets.h720,
-          ],
-          videoEncoding: {
-            maxBitrate: 1_800_000,
-            maxFramerate: 30,
-          },
-          audioPreset: {
-            maxBitrate: 48_000,
-          },
-        },
-      });
+      const room = new Room(
+        buildLiveKitRoomOptions({
+          cameraFacing: "user",
+          isGroup: true,
+          e2eeOptions,
+        })
+      );
 
       roomRef.current = room;
 
+      const applyRemoteQualities = () => {
+        const remoteCount = room.remoteParticipants.size;
+        for (const rp of room.remoteParticipants.values()) {
+          for (const pub of rp.trackPublications.values()) {
+            applyPreferredRemoteVideoQuality(pub, remoteCount);
+          }
+        }
+      };
+
       const handleSync = () => syncFromRoom(room);
 
-      room.on(RoomEvent.ParticipantConnected, handleSync);
-      room.on(RoomEvent.ParticipantDisconnected, handleSync);
-      room.on(RoomEvent.TrackSubscribed, handleSync);
+      room.on(RoomEvent.ParticipantConnected, () => {
+        applyRemoteQualities();
+        handleSync();
+      });
+      room.on(RoomEvent.ParticipantDisconnected, () => {
+        applyRemoteQualities();
+        handleSync();
+      });
+      room.on(RoomEvent.TrackSubscribed, (_track, pub) => {
+        applyPreferredRemoteVideoQuality(pub, room.remoteParticipants.size);
+        handleSync();
+      });
       room.on(RoomEvent.TrackUnsubscribed, handleSync);
       room.on(RoomEvent.TrackMuted, handleSync);
       room.on(RoomEvent.TrackUnmuted, handleSync);
@@ -431,6 +450,19 @@ export function useGroupWebRTCCall({
       }
       audioLevelTimerRef.current = setInterval(syncAudioLevels, 80);
 
+      if (statsTimerRef.current) {
+        clearInterval(statsTimerRef.current);
+      }
+      lastStatsRef.current = null;
+      setCallStats(null);
+      statsTimerRef.current = setInterval(() => {
+        void collectRoomMediaStats(room, lastStatsRef.current).then((snap) => {
+          if (!snap) return;
+          lastStatsRef.current = snap;
+          setCallStats(snap);
+        });
+      }, 2000);
+
       room.on(
         RoomEvent.TrackPublished,
         (pub: RemoteTrackPublication) => {
@@ -450,10 +482,10 @@ export function useGroupWebRTCCall({
           const profile = qualityToProfile(quality);
           setVideoQuality(profile);
 
-          // Audio-first fallback on very weak connections
+          // Audio-first fallback only when connection is critically lost,
+          // allowing simulcast/BWE to adapt smoothly on transient dips.
           if (
-            (quality === ConnectionQuality.Poor ||
-              quality === ConnectionQuality.Lost) &&
+            quality === ConnectionQuality.Lost &&
             input.callType === "video" &&
             !isCameraOffRef.current
           ) {
@@ -699,7 +731,7 @@ export function useGroupWebRTCCall({
       try {
         await videoTrack.restartTrack({
           facingMode: nextFacing,
-          resolution: VideoPresets.h540.resolution,
+          resolution: VideoPresets.h1080.resolution,
         });
       } catch (err) {
         if (!isOverconstrainedError(err)) {
@@ -721,7 +753,7 @@ export function useGroupWebRTCCall({
         }
         await videoTrack.restartTrack({
           deviceId: alternate.deviceId,
-          resolution: VideoPresets.h540.resolution,
+          resolution: VideoPresets.h1080.resolution,
         });
       }
 
@@ -868,6 +900,7 @@ export function useGroupWebRTCCall({
     callError,
     endReason,
     videoQuality,
+    callStats,
     audioOutputDevices,
     selectedAudioOutputId,
     setSelectedAudioOutputId,

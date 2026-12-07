@@ -2764,6 +2764,7 @@ const ChatLayout = ({
         audioOutputDevices={webRtcCall.audioOutputDevices}
         activeAudioOutputId={webRtcCall.activeAudioOutputId}
         videoQuality={webRtcCall.videoQuality}
+        callStats={webRtcCall.callStats}
         localAudioLevel={webRtcCall.localAudioLevel}
         remoteAudioLevel={webRtcCall.remoteAudioLevel}
         onAccept={() => void webRtcCall.acceptIncomingCall()}

@@ -38,6 +38,7 @@ import type {
 } from "@/types/chat";
 import type { AudioOutputDevice } from "@/hooks/useWebRTCCall";
 import type { VideoQualityProfile } from "@/lib/webrtc/adaptiveQuality";
+import type { CallMediaStatsSnapshot } from "@/lib/webrtc/callStats";
 import { getVoiceRingStyle } from "@/lib/webrtc/voiceActivity";
 import { cn } from "@/lib/utils";
 import { VoiceActivityBars } from "./VoiceActivityIndicator";
@@ -60,6 +61,7 @@ type CallOverlayProps = {
   audioOutputDevices?: AudioOutputDevice[];
   activeAudioOutputId?: string;
   videoQuality?: VideoQualityProfile;
+  callStats?: CallMediaStatsSnapshot | null;
   localAudioLevel?: number;
   remoteAudioLevel?: number;
   onAccept: () => void;
@@ -142,6 +144,7 @@ const CallOverlay = ({
   audioOutputDevices = [],
   activeAudioOutputId = "",
   videoQuality,
+  callStats,
   localAudioLevel = 0,
   remoteAudioLevel = 0,
   onAccept,
@@ -469,21 +472,38 @@ const CallOverlay = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {isVideo && videoQuality && callState === "connected" && (
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium backdrop-blur-md",
-                  videoQuality.level === "critical"
-                    ? "bg-rose-500/25 text-rose-200"
-                    : "bg-black/45 text-white/85"
-                )}
-              >
-                <Wifi className="size-3 text-primary" />
-                {videoQuality.level === "critical"
+            {isVideo && (videoQuality || callStats) && callState === "connected" && (() => {
+              const rxW = callStats?.inboundVideo.width ?? 0;
+              const rxH = callStats?.inboundVideo.height ?? 0;
+              const hasMeasuredRx = rxW > 0 && rxH > 0;
+              const rxShortEdge = hasMeasuredRx ? Math.min(rxW, rxH) : 0;
+              const rxFps = callStats?.inboundVideo.fps ?? 0;
+              const badgeText = hasMeasuredRx
+                ? `${rxShortEdge}p${rxFps > 0 ? ` · ${rxFps}fps` : ""}`
+                : videoQuality?.level === "critical"
                   ? "Weak"
-                  : `${videoQuality.label} · ${videoQuality.fps}fps`}
-              </span>
-            )}
+                  : videoQuality
+                    ? `${videoQuality.label} · ${videoQuality.fps}fps`
+                    : "HD";
+              const statsTooltip = callStats
+                ? `Rx: ${rxW}x${rxH} @ ${rxFps}fps (${callStats.inboundVideo.bitrateKbps} kbps ${callStats.inboundVideo.codec ?? ""}) | Tx: ${callStats.outboundVideo.width}x${callStats.outboundVideo.height} (${callStats.outboundVideo.bitrateKbps} kbps) | Audio: ${callStats.audio.inboundBitrateKbps} kbps ${callStats.audio.codec ?? "OPUS"} | RTT: ${callStats.rttMs}ms | Loss: ${callStats.inboundVideo.packetLossPct}%`
+                : undefined;
+
+              return (
+                <span
+                  title={statsTooltip}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium backdrop-blur-md",
+                    videoQuality?.level === "critical"
+                      ? "bg-rose-500/25 text-rose-200"
+                      : "bg-black/45 text-white/85"
+                  )}
+                >
+                  <Wifi className="size-3 text-primary" />
+                  {badgeText}
+                </span>
+              );
+            })()}
             {isVideo && isLive && (
               <>
                 <Button
