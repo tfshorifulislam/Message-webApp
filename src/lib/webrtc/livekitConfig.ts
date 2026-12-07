@@ -48,16 +48,20 @@ export function buildLiveKitRoomOptions(input: {
     },
     publishDefaults: {
       simulcast: true,
-      videoSimulcastLayers: [
-        VideoPresets.h180,
-        VideoPresets.h360,
-        VideoPresets.h720,
-      ],
+      // livekit-client's computeVideoEncodings uses the first two entries of
+      // videoSimulcastLayers as (q, h) and the captured resolution as (f).
+      // For 1:1 calls, [h540, h720] yields 540p / 720p / 1080p (never 180p/360p).
+      // For group calls, [h360, h720] yields 360p / 720p / 1080p.
+      videoSimulcastLayers: input.isGroup
+        ? [VideoPresets.h360, VideoPresets.h720]
+        : [VideoPresets.h540, VideoPresets.h720],
       videoEncoding: {
-        maxBitrate: input.isGroup ? 2_500_000 : 3_000_000,
+        maxBitrate: input.isGroup ? 2_500_000 : 3_200_000,
         maxFramerate: 30,
       },
-      degradationPreference: "maintain-framerate",
+      // Use "balanced" so WebRTC does not aggressively slash 1080p down to 360p
+      // on minor CPU/bandwidth fluctuations (which "maintain-framerate" does).
+      degradationPreference: "balanced",
       audioPreset: {
         maxBitrate: 64_000,
         priority: "high",

@@ -528,7 +528,10 @@ export function useGroupWebRTCCall({
       // Enable camera for video calls (gracefully handle camera permission denial)
       if (input.callType === "video") {
         try {
-          await room.localParticipant.setCameraEnabled(true);
+          await room.localParticipant.setCameraEnabled(true, {
+            facingMode: "user",
+            resolution: VideoPresets.h1080.resolution,
+          });
           setIsCameraOff(false);
         } catch (camErr) {
           setIsCameraOff(true);

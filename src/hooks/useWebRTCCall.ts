@@ -235,19 +235,30 @@ export function useWebRTCCall({
         localTracks.push(pub.track.mediaStreamTrack);
       }
     }
-    setLocalStream(localTracks.length > 0 ? new MediaStream(localTracks) : null);
+    setLocalStream((prev) => {
+      if (localTracks.length === 0) return null;
+      const prevIds = prev?.getTracks().map((t) => t.id).join(",") ?? "";
+      const nextIds = localTracks.map((t) => t.id).join(",");
+      return prevIds === nextIds ? prev : new MediaStream(localTracks);
+    });
 
     const remoteTracks: MediaStreamTrack[] = [];
     for (const rp of room.remoteParticipants.values()) {
       for (const pub of rp.trackPublications.values()) {
         if (pub.isSubscribed && pub.track?.mediaStreamTrack) {
           remoteTracks.push(pub.track.mediaStreamTrack);
+          if (pub instanceof RemoteTrackPublication) {
+            applyPreferredRemoteVideoQuality(pub, 1);
+          }
         }
       }
     }
-    setRemoteStream(
-      remoteTracks.length > 0 ? new MediaStream(remoteTracks) : null
-    );
+    setRemoteStream((prev) => {
+      if (remoteTracks.length === 0) return null;
+      const prevIds = prev?.getTracks().map((t) => t.id).join(",") ?? "";
+      const nextIds = remoteTracks.map((t) => t.id).join(",");
+      return prevIds === nextIds ? prev : new MediaStream(remoteTracks);
+    });
     setPeerDisconnected(room.state === ConnectionState.Reconnecting);
   }, []);
 
@@ -490,7 +501,10 @@ export function useWebRTCCall({
 
       if (input.call.callType === "video" && !isCameraOffRef.current) {
         try {
-          await room.localParticipant.setCameraEnabled(true);
+          await room.localParticipant.setCameraEnabled(true, {
+            facingMode: input.cameraFacing,
+            resolution: VideoPresets.h1080.resolution,
+          });
           setIsCameraOff(false);
         } catch (camErr) {
           setIsCameraOff(true);
@@ -699,7 +713,15 @@ export function useWebRTCCall({
     const room = roomRef.current;
     if (room) {
       void room.localParticipant
-        .setCameraEnabled(!nextOff)
+        .setCameraEnabled(
+          !nextOff,
+          !nextOff
+            ? {
+                facingMode,
+                resolution: VideoPresets.h1080.resolution,
+              }
+            : undefined
+        )
         .then(() => {
           setIsCameraOff(nextOff);
           syncFromRoom(room);
