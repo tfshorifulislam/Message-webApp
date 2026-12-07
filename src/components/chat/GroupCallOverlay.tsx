@@ -27,7 +27,9 @@ import type {
   GroupCallParticipant,
   GroupCallUiState,
 } from "@/types/chat";
+import { getVoiceRingStyle } from "@/lib/webrtc/voiceActivity";
 import { cn } from "@/lib/utils";
+import { VoiceActivityBars } from "./VoiceActivityIndicator";
 
 type GroupCallOverlayProps = {
   currentUserId: string;
@@ -38,6 +40,7 @@ type GroupCallOverlayProps = {
   localStream: MediaStream | null;
   remoteStreams: Record<string, MediaStream>;
   speakingUsers: Record<string, boolean>;
+  audioLevels?: Record<string, number>;
   isMuted: boolean;
   isCameraOff: boolean;
   isIncomingVideoDisabled: boolean;
@@ -71,6 +74,7 @@ function ParticipantTile({
   isVideoCall,
   stream,
   isSpeaking,
+  audioLevel = 0,
   speakerMuted,
   audioOutputId,
 }: {
@@ -79,6 +83,7 @@ function ParticipantTile({
   isVideoCall: boolean;
   stream: MediaStream | null;
   isSpeaking: boolean;
+  audioLevel?: number;
   speakerMuted: boolean;
   audioOutputId: string;
 }) {
@@ -112,13 +117,21 @@ function ParticipantTile({
     }
   }, [audioOutputId, isSelf, speakerMuted, stream]);
 
+  const effectiveLevel = participant.isMuted
+    ? 0
+    : audioLevel > 0.01
+      ? audioLevel
+      : isSpeaking
+        ? 0.25
+        : 0;
+  const activeSpeaking = effectiveLevel > 0.01;
+
   return (
     <div
+      style={hasVideo ? getVoiceRingStyle(effectiveLevel) : undefined}
       className={cn(
-        "relative flex h-full w-full min-h-[160px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#0b1319] transition-all duration-300",
-        isSpeaking
-          ? "border-primary ring-2 ring-primary/60"
-          : "border-white/10"
+        "relative flex h-full w-full min-h-[160px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#0b1319] transition-[border-color,box-shadow] duration-150",
+        activeSpeaking ? "border-emerald-400/80" : "border-white/10"
       )}
     >
       {!isSelf && <audio ref={audioRef} autoPlay playsInline />}
@@ -144,10 +157,8 @@ function ParticipantTile({
       ) : (
         <div className="flex flex-col items-center justify-center gap-2">
           <div
-            className={cn(
-              "rounded-full p-1 transition-all",
-              isSpeaking ? "ring-4 ring-primary/40" : ""
-            )}
+            style={getVoiceRingStyle(effectiveLevel)}
+            className="rounded-full transition-[box-shadow] duration-100 ease-out"
           >
             <Avatar className="size-16 sm:size-20">
               <AvatarImage
@@ -159,11 +170,6 @@ function ParticipantTile({
               </AvatarFallback>
             </Avatar>
           </div>
-          {isSpeaking && (
-            <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
-              Speaking
-            </span>
-          )}
         </div>
       )}
 
@@ -180,25 +186,19 @@ function ParticipantTile({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {!participant.isMuted && <VoiceActivityBars level={effectiveLevel} />}
           {participant.isMuted ? (
             <MicOff className="size-3.5 text-rose-400" />
           ) : (
             <Mic
               className={cn(
-                "size-3.5",
-                isSpeaking ? "text-primary" : "text-white/80"
+                "size-3.5 transition-colors duration-150",
+                activeSpeaking ? "text-emerald-400" : "text-white/80"
               )}
             />
           )}
         </div>
       </div>
-
-      {isSpeaking && (
-        <span className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-semibold text-primary backdrop-blur-sm">
-          <span className="size-1.5 rounded-full bg-primary" />
-          Speaking
-        </span>
-      )}
     </div>
   );
 }
@@ -257,6 +257,7 @@ const GroupCallOverlay = ({
   localStream,
   remoteStreams,
   speakingUsers,
+  audioLevels = {},
   isMuted,
   isCameraOff,
   isIncomingVideoDisabled,
@@ -429,6 +430,7 @@ const GroupCallOverlay = ({
               isVideoCall
               stream={remoteStreams[remoteParticipants[0].userId] ?? null}
               isSpeaking={Boolean(speakingUsers[remoteParticipants[0].userId])}
+              audioLevel={audioLevels[remoteParticipants[0].userId] ?? 0}
               speakerMuted={speakerMuted}
               audioOutputId={selectedAudioOutputId}
             />
@@ -439,6 +441,7 @@ const GroupCallOverlay = ({
                 isVideoCall
                 stream={localStream}
                 isSpeaking={Boolean(speakingUsers[selfParticipant.userId])}
+                audioLevel={audioLevels[selfParticipant.userId] ?? 0}
                 speakerMuted={speakerMuted}
                 audioOutputId={selectedAudioOutputId}
               />
@@ -461,6 +464,7 @@ const GroupCallOverlay = ({
                     : remoteStreams[spotlighted.userId] ?? null
                 }
                 isSpeaking={Boolean(speakingUsers[spotlighted.userId])}
+                audioLevel={audioLevels[spotlighted.userId] ?? 0}
                 speakerMuted={speakerMuted}
                 audioOutputId={selectedAudioOutputId}
               />
@@ -482,6 +486,7 @@ const GroupCallOverlay = ({
                         isVideoCall={Boolean(isVideoCall)}
                         stream={isSelf ? localStream : remoteStreams[p.userId] ?? null}
                         isSpeaking={Boolean(speakingUsers[p.userId])}
+                        audioLevel={audioLevels[p.userId] ?? 0}
                         speakerMuted={speakerMuted}
                         audioOutputId={selectedAudioOutputId}
                       />
@@ -517,6 +522,7 @@ const GroupCallOverlay = ({
                     isVideoCall={Boolean(isVideoCall)}
                     stream={stream}
                     isSpeaking={Boolean(speakingUsers[p.userId])}
+                    audioLevel={audioLevels[p.userId] ?? 0}
                     speakerMuted={speakerMuted}
                     audioOutputId={selectedAudioOutputId}
                   />

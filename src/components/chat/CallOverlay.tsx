@@ -38,7 +38,9 @@ import type {
 } from "@/types/chat";
 import type { AudioOutputDevice } from "@/hooks/useWebRTCCall";
 import type { VideoQualityProfile } from "@/lib/webrtc/adaptiveQuality";
+import { getVoiceRingStyle } from "@/lib/webrtc/voiceActivity";
 import { cn } from "@/lib/utils";
+import { VoiceActivityBars } from "./VoiceActivityIndicator";
 
 type CallOverlayProps = {
   callState: CallUiState;
@@ -58,6 +60,8 @@ type CallOverlayProps = {
   audioOutputDevices?: AudioOutputDevice[];
   activeAudioOutputId?: string;
   videoQuality?: VideoQualityProfile;
+  localAudioLevel?: number;
+  remoteAudioLevel?: number;
   onAccept: () => void;
   onReject: () => void;
   onEnd: () => void;
@@ -138,6 +142,8 @@ const CallOverlay = ({
   audioOutputDevices = [],
   activeAudioOutputId = "",
   videoQuality,
+  localAudioLevel = 0,
+  remoteAudioLevel = 0,
   onAccept,
   onReject,
   onEnd,
@@ -449,6 +455,9 @@ const CallOverlay = ({
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-white/75">
                   <Lock className="size-3 text-primary" />
                   <span>{statusLabel}</span>
+                  {callState === "connected" && (
+                    <VoiceActivityBars level={remoteAudioLevel} />
+                  )}
                 </p>
               </div>
             ) : (
@@ -539,7 +548,10 @@ const CallOverlay = ({
 
             {(callState !== "connected" || !remoteStream) && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#0b141a]/80 px-4 text-center backdrop-blur-sm">
-                <Avatar className="size-28 border-2 border-white/20 shadow-2xl">
+                <Avatar
+                  className="size-28 rounded-full border-2 border-white/20 shadow-2xl transition-[box-shadow] duration-100 ease-out"
+                  style={getVoiceRingStyle(remoteAudioLevel)}
+                >
                   <AvatarImage
                     src={remotePeer?.avatarUrl ?? undefined}
                     alt={peerName}
@@ -551,7 +563,12 @@ const CallOverlay = ({
                 <p className="max-w-full truncate text-xl font-semibold">
                   {peerName}
                 </p>
-                <p className="text-sm text-white/75">{statusLabel}</p>
+                <div className="flex items-center gap-2 text-sm text-white/75">
+                  <span>{statusLabel}</span>
+                  {callState === "connected" && (
+                    <VoiceActivityBars level={remoteAudioLevel} />
+                  )}
+                </div>
               </div>
             )}
 
@@ -564,6 +581,9 @@ const CallOverlay = ({
                 title="Drag to move · Tap to swap views"
                 style={{
                   transform: `translate3d(${pipOffset.x}px, ${pipOffset.y}px, 0)`,
+                  ...(getVoiceRingStyle(
+                    swapStreams ? remoteAudioLevel : localAudioLevel
+                  ) ?? {}),
                 }}
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -633,8 +653,12 @@ const CallOverlay = ({
                     <span className="text-[10px] font-medium">Camera off</span>
                   </div>
                 )}
-                <span className="pointer-events-none absolute bottom-1.5 left-2 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                <span className="pointer-events-none absolute bottom-1.5 left-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
                   {swapStreams ? peerName : "You"}
+                  <VoiceActivityBars
+                    level={swapStreams ? remoteAudioLevel : localAudioLevel}
+                    className="h-3"
+                  />
                 </span>
               </div>
             )}
@@ -651,7 +675,14 @@ const CallOverlay = ({
                   />
                 </>
               )}
-              <Avatar className="size-32 border-2 border-white/15 shadow-2xl sm:size-36">
+              <Avatar
+                className="size-32 rounded-full border-2 border-white/15 shadow-2xl transition-[box-shadow] duration-100 ease-out sm:size-36"
+                style={
+                  callState === "connected"
+                    ? getVoiceRingStyle(remoteAudioLevel)
+                    : undefined
+                }
+              >
                 <AvatarImage
                   src={remotePeer?.avatarUrl ?? undefined}
                   alt={peerName}
@@ -671,11 +702,14 @@ const CallOverlay = ({
               )}
               <p
                 className={cn(
-                  "mt-2.5 text-sm font-medium tabular-nums",
+                  "mt-2.5 inline-flex items-center justify-center gap-2 text-sm font-medium tabular-nums",
                   callState === "connected" ? "text-primary" : "text-white/75"
                 )}
               >
-                {statusLabel}
+                <span>{statusLabel}</span>
+                {callState === "connected" && (
+                  <VoiceActivityBars level={remoteAudioLevel} />
+                )}
               </p>
             </div>
 

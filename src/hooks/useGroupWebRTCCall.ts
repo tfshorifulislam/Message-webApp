@@ -39,6 +39,10 @@ import {
   getProfileByLevel,
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
+import {
+  haveAudioLevelsChanged,
+  readRoomAudioLevels,
+} from "@/lib/webrtc/voiceActivity";
 import { ringtoneController } from "@/lib/webrtc/ringtone";
 import { resolveGroupRingtoneMode } from "@/lib/conversationMute";
 
@@ -119,6 +123,7 @@ export function useGroupWebRTCCall({
     {}
   );
   const [speakingUsers, setSpeakingUsers] = useState<Record<string, boolean>>({});
+  const [audioLevels, setAudioLevels] = useState<Record<string, number>>({});
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
@@ -145,6 +150,7 @@ export function useGroupWebRTCCall({
   const isIncomingVideoDisabledRef = useRef(false);
   const isSwitchingCameraRef = useRef(false);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioLevelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const endedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCallRecordFinalizedRef = useRef(onCallRecordFinalized);
 
@@ -176,6 +182,10 @@ export function useGroupWebRTCCall({
     if (durationTimerRef.current) {
       clearInterval(durationTimerRef.current);
       durationTimerRef.current = null;
+    }
+    if (audioLevelTimerRef.current) {
+      clearInterval(audioLevelTimerRef.current);
+      audioLevelTimerRef.current = null;
     }
     if (endedResetTimerRef.current) {
       clearTimeout(endedResetTimerRef.current);
@@ -266,6 +276,7 @@ export function useGroupWebRTCCall({
     setRemoteStreams({});
     setParticipants([]);
     setSpeakingUsers({});
+    setAudioLevels({});
     setIsMuted(false);
     setIsCameraOff(false);
     setIsIncomingVideoDisabled(false);
@@ -398,14 +409,27 @@ export function useGroupWebRTCCall({
       room.on(RoomEvent.TrackUnmuted, handleSync);
       room.on(RoomEvent.LocalTrackPublished, handleSync);
       room.on(RoomEvent.LocalTrackUnpublished, handleSync);
+      const syncAudioLevels = () => {
+        const nextLevels = readRoomAudioLevels(room);
+        setAudioLevels((prev) =>
+          haveAudioLevelsChanged(prev, nextLevels) ? nextLevels : prev
+        );
+      };
+
       room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
         const nextSpeaking: Record<string, boolean> = {};
         for (const sp of speakers) {
           nextSpeaking[sp.identity] = true;
         }
         setSpeakingUsers(nextSpeaking);
+        syncAudioLevels();
         handleSync();
       });
+
+      if (audioLevelTimerRef.current) {
+        clearInterval(audioLevelTimerRef.current);
+      }
+      audioLevelTimerRef.current = setInterval(syncAudioLevels, 80);
 
       room.on(
         RoomEvent.TrackPublished,
@@ -833,6 +857,7 @@ export function useGroupWebRTCCall({
     participants,
     remoteStreams,
     speakingUsers,
+    audioLevels,
     localStream,
     isMuted,
     isCameraOff,

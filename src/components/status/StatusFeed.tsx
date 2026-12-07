@@ -1184,10 +1184,9 @@ export default function StatusFeed({
       <Dialog open={composerOpen} onOpenChange={setComposerOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Create Status</DialogTitle>
+            <DialogTitle>Share Moments</DialogTitle>
             <DialogDescription>
-              Share a thought or photo. Public Status posts stay visible for 24
-              hours.
+             Share your moments. They'll disappear after 24 hours.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handlePublish} className="space-y-3">
@@ -1209,7 +1208,7 @@ export default function StatusFeed({
                   isImageMode ? MAX_IMAGE_CAPTION_LENGTH : MAX_TEXT_STATUS_LENGTH
                 }
                 rows={3}
-                placeholder="What's on your mind?"
+                placeholder="What's Happening Today?"
                 className="min-h-16 flex-1 resize-none border-none bg-transparent px-1 py-1.5 text-[15px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
               />
             </div>

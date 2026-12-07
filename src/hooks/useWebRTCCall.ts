@@ -38,6 +38,7 @@ import {
   getProfileByLevel,
   type VideoQualityProfile,
 } from "@/lib/webrtc/adaptiveQuality";
+import { normalizeAudioLevel } from "@/lib/webrtc/voiceActivity";
 import { ringtoneController } from "@/lib/webrtc/ringtone";
 import { resolveDirectRingtoneMode } from "@/lib/conversationMute";
 
@@ -104,6 +105,8 @@ export function useWebRTCCall({
   const [videoQuality, setVideoQuality] = useState<VideoQualityProfile>(() =>
     getProfileByLevel("very_good")
   );
+  const [localAudioLevel, setLocalAudioLevel] = useState(0);
+  const [remoteAudioLevel, setRemoteAudioLevel] = useState(0);
 
   const roomRef = useRef<Room | null>(null);
   const previewStreamRef = useRef<MediaStream | null>(null);
@@ -113,6 +116,7 @@ export function useWebRTCCall({
   const isCameraOffRef = useRef(false);
   const isSwitchingCameraRef = useRef(false);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioLevelTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const endedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCallRecordFinalizedRef = useRef(onCallRecordFinalized);
 
@@ -140,6 +144,10 @@ export function useWebRTCCall({
     if (durationTimerRef.current) {
       clearInterval(durationTimerRef.current);
       durationTimerRef.current = null;
+    }
+    if (audioLevelTimerRef.current) {
+      clearInterval(audioLevelTimerRef.current);
+      audioLevelTimerRef.current = null;
     }
     if (endedResetTimerRef.current) {
       clearTimeout(endedResetTimerRef.current);
@@ -248,6 +256,8 @@ export function useWebRTCCall({
     setIsScreenSharing(false);
     isSwitchingCameraRef.current = false;
     setPeerDisconnected(false);
+    setLocalAudioLevel(0);
+    setRemoteAudioLevel(0);
   }, [disconnectRoom, stopPreviewStream]);
 
   const scheduleResetToIdle = useCallback(() => {
@@ -348,13 +358,47 @@ export function useWebRTCCall({
       roomRef.current = room;
       const handleSync = () => syncFromRoom(room);
 
+      const syncAudioLevels = () => {
+        const lp = room.localParticipant;
+        const nextLocal = normalizeAudioLevel(
+          lp.audioLevel,
+          lp.isSpeaking,
+          isMutedRef.current || !lp.isMicrophoneEnabled
+        );
+        let nextRemote = 0;
+        for (const rp of room.remoteParticipants.values()) {
+          const level = normalizeAudioLevel(
+            rp.audioLevel,
+            rp.isSpeaking,
+            !rp.isMicrophoneEnabled
+          );
+          if (level > nextRemote) nextRemote = level;
+        }
+        setLocalAudioLevel((prev) =>
+          (prev === 0) !== (nextLocal === 0) || Math.abs(prev - nextLocal) >= 0.025
+            ? nextLocal
+            : prev
+        );
+        setRemoteAudioLevel((prev) =>
+          (prev === 0) !== (nextRemote === 0) || Math.abs(prev - nextRemote) >= 0.025
+            ? nextRemote
+            : prev
+        );
+      };
+
       room.on(RoomEvent.Connected, () => {
         setPeerDisconnected(false);
         setCallState("connected");
         startDurationTimer();
         emitCallConnected(input.call.id);
         handleSync();
+        if (audioLevelTimerRef.current) {
+          clearInterval(audioLevelTimerRef.current);
+        }
+        audioLevelTimerRef.current = setInterval(syncAudioLevels, 80);
       });
+
+      room.on(RoomEvent.ActiveSpeakersChanged, syncAudioLevels);
 
       room.on(RoomEvent.ParticipantConnected, handleSync);
       room.on(RoomEvent.ParticipantDisconnected, () => {
@@ -945,6 +989,8 @@ export function useWebRTCCall({
     audioOutputDevices,
     activeAudioOutputId,
     videoQuality,
+    localAudioLevel,
+    remoteAudioLevel,
     clearCallError: () => setCallError(null),
     startCall,
     acceptIncomingCall,

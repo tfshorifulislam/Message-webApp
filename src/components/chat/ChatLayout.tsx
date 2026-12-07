@@ -2764,6 +2764,8 @@ const ChatLayout = ({
         audioOutputDevices={webRtcCall.audioOutputDevices}
         activeAudioOutputId={webRtcCall.activeAudioOutputId}
         videoQuality={webRtcCall.videoQuality}
+        localAudioLevel={webRtcCall.localAudioLevel}
+        remoteAudioLevel={webRtcCall.remoteAudioLevel}
         onAccept={() => void webRtcCall.acceptIncomingCall()}
         onReject={webRtcCall.rejectIncomingCall}
         onEnd={webRtcCall.endActiveCall}
@@ -2831,6 +2833,7 @@ const ChatLayout = ({
         localStream={groupCall.localStream}
         remoteStreams={groupCall.remoteStreams}
         speakingUsers={groupCall.speakingUsers}
+        audioLevels={groupCall.audioLevels}
         isMuted={groupCall.isMuted}
         isCameraOff={groupCall.isCameraOff}
         isIncomingVideoDisabled={groupCall.isIncomingVideoDisabled}
