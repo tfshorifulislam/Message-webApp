@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Heart,
   ImagePlus,
   Loader2,
   MessageCircle,
@@ -45,7 +46,9 @@ import {
   getPublicStatuses,
   getStatusById,
   resolveStatusImageUrl,
+  toggleStatusReaction,
 } from "@/lib/api";
+import { onStatusReactionUpdated } from "@/lib/socket";
 import type { AuthUser, Chat, StatusAuthor, StatusItem } from "@/types/chat";
 import { cn } from "@/lib/utils";
 
@@ -183,6 +186,7 @@ const StatusPostRow = memo(function StatusPostRow({
   isHighlighted = false,
   onRequestDelete,
   onRequestShare,
+  onToggleReaction,
   onOpenImage,
   onOpenChat,
 }: {
@@ -193,15 +197,27 @@ const StatusPostRow = memo(function StatusPostRow({
   isHighlighted?: boolean;
   onRequestDelete: (statusId: string) => void;
   onRequestShare: (status: StatusItem) => void;
+  onToggleReaction: (statusId: string) => void;
   onOpenImage: (url: string, alt: string) => void;
   onOpenChat?: (statusId: string, author: StatusAuthor) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(false);
   const resolvedImageUrl =
     status.type === "image" && status.imageUrl
       ? resolveStatusImageUrl(status.imageUrl)
       : null;
+  const reactionCount = status.reactionCount ?? 0;
+  const reactedByMe = Boolean(status.reactedByMe);
+
+  const handleHeartClick = () => {
+    if (!reactedByMe) {
+      setHeartBurst(true);
+      setTimeout(() => setHeartBurst(false), 260);
+    }
+    onToggleReaction(status.id);
+  };
 
   return (
     <div
@@ -267,10 +283,75 @@ const StatusPostRow = memo(function StatusPostRow({
           </div>
         )}
 
-        {/* Facebook Reels Bottom Gradient Overlay & Consistent Info/Actions */}
+        {/* TikTok-style Right-Side Vertical Action Rail */}
+        <div className="pointer-events-auto absolute right-3 bottom-16 z-10 flex flex-col items-center gap-3.5">
+          {/* 1. Like */}
+          <div className="flex flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={handleHeartClick}
+              aria-label={reactedByMe ? "Unlike status" : "Love status"}
+              aria-pressed={reactedByMe}
+              title={reactedByMe ? "Unlike" : "Love"}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/65 active:scale-95"
+            >
+              <Heart
+                className={cn(
+                  "size-5 transition-transform duration-200",
+                  heartBurst && "scale-125",
+                  reactedByMe ? "fill-rose-500 text-rose-500" : "text-white"
+                )}
+              />
+            </button>
+            <span className="text-[11px] font-semibold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              {reactionCount}
+            </span>
+          </div>
+
+          {/* 2. Chat */}
+          {!isMine &&
+            (onOpenChat ? (
+              <button
+                type="button"
+                disabled={isOpeningChat}
+                onClick={() => onOpenChat(status.id, status.author)}
+                aria-label={`Chat with ${status.author.name}`}
+                title={`Chat with ${status.author.name}`}
+                className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/65 active:scale-95 disabled:opacity-60"
+              >
+                {isOpeningChat ? (
+                  <Loader2 className="size-5 animate-spin" />
+                ) : (
+                  <MessageCircle className="size-5" />
+                )}
+              </button>
+            ) : (
+              <Link
+                href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
+                aria-label={`Chat with ${status.author.name}`}
+                title={`Chat with ${status.author.name}`}
+                className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/65 active:scale-95"
+              >
+                <MessageCircle className="size-5" />
+              </Link>
+            ))}
+
+          {/* 3. Share */}
+          <button
+            type="button"
+            onClick={() => onRequestShare(status)}
+            aria-label="Share status"
+            title="Share Status"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/65 active:scale-95"
+          >
+            <Share2 className="size-5" />
+          </button>
+        </div>
+
+        {/* Facebook Reels Bottom Gradient Overlay & Author Info + Three-Dot Menu */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pt-16 pb-4 text-white">
           {status.type === "image" && status.textContent && (
-            <p className="pointer-events-auto mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
+            <p className="pointer-events-auto mb-3 max-h-24 overflow-y-auto pr-14 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
               {status.textContent}
             </p>
           )}
@@ -305,35 +386,7 @@ const StatusPostRow = memo(function StatusPostRow({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              {!isMine &&
-                (onOpenChat ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isOpeningChat}
-                    onClick={() => onOpenChat(status.id, status.author)}
-                    aria-label={`Chat with ${status.author.name}`}
-                    className="h-8 cursor-pointer rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-60"
-                  >
-                    {isOpeningChat ? (
-                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                    ) : (
-                      <MessageCircle className="mr-1.5 size-3.5" />
-                    )}
-                    Chat
-                  </Button>
-                ) : (
-                  <Link
-                    href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
-                    aria-label={`Chat with ${status.author.name}`}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-                  >
-                    <MessageCircle className="size-3.5" />
-                    <span>Chat</span>
-                  </Link>
-                ))}
-
+            <div className="flex shrink-0 items-center">
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -355,7 +408,14 @@ const StatusPostRow = memo(function StatusPostRow({
                   )}
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44 rounded-xl">
-                  {isMine ? (
+                  <DropdownMenuItem
+                    onClick={() => onRequestShare(status)}
+                    className="cursor-pointer gap-2"
+                  >
+                    <Share2 className="size-4" />
+                    <span>Share Status</span>
+                  </DropdownMenuItem>
+                  {isMine && (
                     <DropdownMenuItem
                       onClick={() => onRequestDelete(status.id)}
                       disabled={isDeleting}
@@ -363,14 +423,6 @@ const StatusPostRow = memo(function StatusPostRow({
                     >
                       <Trash2 className="size-4" />
                       <span>Delete Status</span>
-                    </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem
-                      onClick={() => onRequestShare(status)}
-                      className="cursor-pointer gap-2"
-                    >
-                      <Share2 className="size-4" />
-                      <span>Share Status</span>
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
@@ -443,28 +495,53 @@ export default function StatusFeed({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(false);
+  const feedRequestSeqRef = useRef(0);
 
   const hasMore = page < totalPages;
   const hasTypedText = textContent.trim().length > 0;
 
+  const filterForActiveTab = useCallback(
+    (list: StatusItem[]) => {
+      const seen = new Set<string>();
+      return list.filter((s) => {
+        if (seen.has(s.id)) return false;
+        seen.add(s.id);
+        return onlyMine
+          ? s.userId === currentUser.id
+          : s.userId !== currentUser.id;
+      });
+    },
+    [currentUser.id, onlyMine]
+  );
+
   const loadInitial = useCallback(async () => {
+    const reqSeq = ++feedRequestSeqRef.current;
+    loadingMoreRef.current = false;
     setIsLoading(true);
     setError(null);
+    setItems([]);
+    setPage(1);
+    setTotalPages(1);
     try {
       const res = await getPublicStatuses({
         page: 1,
         limit: PAGE_SIZE,
         userId: onlyMine ? currentUser.id : undefined,
+        excludeMine: !onlyMine,
       });
-      setItems(res.items);
+      if (reqSeq !== feedRequestSeqRef.current) return;
+      setItems(filterForActiveTab(res.items));
       setPage(res.pagination.page);
       setTotalPages(res.pagination.totalPages);
     } catch (err) {
+      if (reqSeq !== feedRequestSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load statuses");
     } finally {
-      setIsLoading(false);
+      if (reqSeq === feedRequestSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [currentUser.id, onlyMine]);
+  }, [currentUser.id, filterForActiveTab, onlyMine]);
 
   useEffect(() => {
     void loadInitial();
@@ -472,6 +549,7 @@ export default function StatusFeed({
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current || page >= totalPages) return;
+    const reqSeq = feedRequestSeqRef.current;
     loadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
@@ -480,10 +558,13 @@ export default function StatusFeed({
         page: nextPage,
         limit: PAGE_SIZE,
         userId: onlyMine ? currentUser.id : undefined,
+        excludeMine: !onlyMine,
       });
+      if (reqSeq !== feedRequestSeqRef.current) return;
+      const filteredNext = filterForActiveTab(res.items);
       setItems((prev) => {
         const seen = new Set(prev.map((s) => s.id));
-        const next = res.items.filter((s) => !seen.has(s.id));
+        const next = filteredNext.filter((s) => !seen.has(s.id));
         return [...prev, ...next];
       });
       setPage(res.pagination.page);
@@ -491,10 +572,12 @@ export default function StatusFeed({
     } catch {
       // Non-fatal pagination error
     } finally {
-      loadingMoreRef.current = false;
-      setIsLoadingMore(false);
+      if (reqSeq === feedRequestSeqRef.current) {
+        loadingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
     }
-  }, [currentUser.id, onlyMine, page, totalPages]);
+  }, [currentUser.id, filterForActiveTab, onlyMine, page, totalPages]);
 
   useEffect(() => {
     const node = sentinelRef.current;
@@ -523,10 +606,6 @@ export default function StatusFeed({
   useEffect(() => {
     if (!targetStatusId) {
       fetchedTargetRef.current = null;
-      return;
-    }
-    if (onlyMine) {
-      setOnlyMine(false);
       return;
     }
     if (isLoading) return;
@@ -560,6 +639,12 @@ export default function StatusFeed({
       .then((found) => {
         if (cancelled) return;
         setUnavailableStatusNotice(false);
+        const belongsToMine = found.userId === currentUser.id;
+        if (belongsToMine !== onlyMine) {
+          fetchedTargetRef.current = null;
+          setOnlyMine(belongsToMine);
+          return;
+        }
         setItems((prev) => [found, ...prev.filter((s) => s.id !== found.id)]);
       })
       .catch(() => {
@@ -571,7 +656,7 @@ export default function StatusFeed({
     return () => {
       cancelled = true;
     };
-  }, [targetStatusId, onlyMine, isLoading, items, onClearTargetStatus]);
+  }, [targetStatusId, onlyMine, isLoading, items, currentUser.id, onClearTargetStatus]);
 
   const clearSelectedImage = () => {
     if (imagePreviewUrl) {
@@ -646,7 +731,11 @@ export default function StatusFeed({
         });
       }
 
-      setItems((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+      if (onlyMine) {
+        setItems((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+      } else {
+        setOnlyMine(true);
+      }
       setTextContent("");
       setSelectedBgColor(null);
       setColorMenuOpen(false);
@@ -698,6 +787,107 @@ export default function StatusFeed({
   const handleOpenImage = useCallback((url: string, alt: string) => {
     setLightbox({ url, alt });
   }, []);
+
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const inFlightReactionRef = useRef<Set<string>>(new Set());
+  const desiredReactionRef = useRef<Map<string, boolean>>(new Map());
+  const reactionSnapshotRef = useRef<
+    Map<string, { reactedByMe: boolean; reactionCount: number }>
+  >(new Map());
+
+  const handleToggleReaction = useCallback(async (statusId: string) => {
+    const targetItem = itemsRef.current.find((s) => s.id === statusId);
+    if (!targetItem) return;
+
+    const currentReacted = Boolean(targetItem.reactedByMe);
+    const currentCount = targetItem.reactionCount ?? 0;
+
+    if (!inFlightReactionRef.current.has(statusId)) {
+      reactionSnapshotRef.current.set(statusId, {
+        reactedByMe: currentReacted,
+        reactionCount: currentCount,
+      });
+    }
+
+    const nextReacted = !currentReacted;
+    const nextCount = Math.max(0, currentCount + (nextReacted ? 1 : -1));
+
+    setItems((prev) =>
+      prev.map((s) =>
+        s.id === statusId
+          ? { ...s, reactedByMe: nextReacted, reactionCount: nextCount }
+          : s
+      )
+    );
+
+    desiredReactionRef.current.set(statusId, nextReacted);
+    if (inFlightReactionRef.current.has(statusId)) {
+      return;
+    }
+
+    inFlightReactionRef.current.add(statusId);
+    try {
+      while (desiredReactionRef.current.has(statusId)) {
+        const desired = desiredReactionRef.current.get(statusId)!;
+        desiredReactionRef.current.delete(statusId);
+        const result = await toggleStatusReaction(statusId, desired);
+        if (!desiredReactionRef.current.has(statusId)) {
+          setItems((prev) =>
+            prev.map((s) =>
+              s.id === statusId
+                ? {
+                    ...s,
+                    reactionCount: result.reactionCount,
+                    reactedByMe: result.reactedByMe,
+                  }
+                : s
+            )
+          );
+        }
+      }
+    } catch {
+      desiredReactionRef.current.delete(statusId);
+      const snapshot = reactionSnapshotRef.current.get(statusId);
+      if (snapshot) {
+        setItems((prev) =>
+          prev.map((s) =>
+            s.id === statusId
+              ? {
+                  ...s,
+                  reactedByMe: snapshot.reactedByMe,
+                  reactionCount: snapshot.reactionCount,
+                }
+              : s
+          )
+        );
+      }
+    } finally {
+      inFlightReactionRef.current.delete(statusId);
+      reactionSnapshotRef.current.delete(statusId);
+    }
+  }, []);
+
+  useEffect(() => {
+    return onStatusReactionUpdated((payload) => {
+      if (inFlightReactionRef.current.has(payload.statusId)) {
+        return;
+      }
+      setItems((prev) =>
+        prev.map((s) =>
+          s.id === payload.statusId
+            ? {
+                ...s,
+                reactionCount: payload.reactionCount,
+                ...(payload.userId === currentUser.id
+                  ? { reactedByMe: payload.reacted }
+                  : {}),
+              }
+            : s
+        )
+      );
+    });
+  }, [currentUser.id]);
 
   const isImageMode = Boolean(imageFile);
   const exceedsTextLimit =
@@ -969,6 +1159,7 @@ export default function StatusFeed({
                   isHighlighted={highlightedStatusId === status.id}
                   onRequestDelete={setConfirmDeleteId}
                   onRequestShare={setSharingStatus}
+                  onToggleReaction={(id) => void handleToggleReaction(id)}
                   onOpenImage={handleOpenImage}
                   onOpenChat={onOpenChatWithUser ? handleOpenChat : undefined}
                 />

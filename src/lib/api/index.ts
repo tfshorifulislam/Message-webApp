@@ -81,4 +81,5 @@ export {
   getStatusById,
   resolveStatusImageUrl,
   shareStatus,
+  toggleStatusReaction,
 } from "./statuses.api";

@@ -34,12 +34,14 @@ export async function getPublicStatuses(params?: {
   page?: number;
   limit?: number;
   userId?: string;
+  excludeMine?: boolean;
 }): Promise<PaginatedStatuses> {
   const response = await apiRequest<PaginatedStatusesResponse>("/statuses", {
     query: {
       page: params?.page ?? 1,
       limit: params?.limit ?? 10,
       userId: params?.userId,
+      excludeMine: params?.excludeMine ? "true" : undefined,
     },
   });
 
@@ -162,6 +164,23 @@ export async function shareStatus(
   >(`/statuses/${encodeURIComponent(statusId)}/share`, {
     method: "POST",
     body: { conversationIds },
+  });
+  return response.data;
+}
+
+export async function toggleStatusReaction(
+  statusId: string,
+  reacted?: boolean
+): Promise<{ statusId: string; reactionCount: number; reactedByMe: boolean }> {
+  const response = await apiRequest<
+    DataResponse<{
+      statusId: string;
+      reactionCount: number;
+      reactedByMe: boolean;
+    }>
+  >(`/statuses/${encodeURIComponent(statusId)}/reaction`, {
+    method: "POST",
+    body: typeof reacted === "boolean" ? { reacted } : {},
   });
   return response.data;
 }

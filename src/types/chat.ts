@@ -465,6 +465,8 @@ export type StatusItem = {
   visibility: "public";
   expiresAt: string;
   createdAt: string;
+  reactionCount?: number;
+  reactedByMe?: boolean;
   author: StatusAuthor;
 };
 

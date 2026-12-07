@@ -45,6 +45,7 @@ export const SOCKET_EVENTS = {
   MESSAGE_STATUS: "message:status",
   MESSAGE_REACTION_UPDATED: "message:reaction:updated",
   MESSAGE_PIN_UPDATED: "message:pin:updated",
+  STATUS_REACTION_UPDATED: "status:reaction:updated",
   TYPING_START: "typing:start",
   TYPING_STOP: "typing:stop",
   USER_ONLINE: "user:online",
@@ -528,6 +529,23 @@ export function emitGroupCallCamera(callId: string, isCameraOff: boolean): void 
   if (socket.connected) {
     socket.emit(SOCKET_EVENTS.GROUP_CALL_CAMERA, { callId, isCameraOff });
   }
+}
+
+export type StatusReactionUpdatedPayload = {
+  statusId: string;
+  reactionCount: number;
+  userId: string;
+  reacted: boolean;
+};
+
+export function onStatusReactionUpdated(
+  handler: (payload: StatusReactionUpdatedPayload) => void
+): () => void {
+  const socket = getSocket();
+  socket.on(SOCKET_EVENTS.STATUS_REACTION_UPDATED, handler);
+  return () => {
+    socket.off(SOCKET_EVENTS.STATUS_REACTION_UPDATED, handler);
+  };
 }
 
 export function emitGroupCallParticipantUpdate(
