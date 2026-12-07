@@ -83,3 +83,4 @@ export {
   shareStatus,
   toggleStatusReaction,
 } from "./statuses.api";
+export { getMusicTrackById, listMusicTracks } from "./music.api";

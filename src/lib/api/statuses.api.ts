@@ -66,6 +66,9 @@ export async function getStatusById(statusId: string): Promise<StatusItem> {
 export async function createTextStatus(input: {
   textContent: string;
   backgroundColor?: string;
+  musicTrackId?: string;
+  musicStartSeconds?: number;
+  musicEndSeconds?: number;
 }): Promise<StatusItem> {
   const response = await apiRequest<DataResponse<StatusItem>>("/statuses", {
     method: "POST",
@@ -80,6 +83,9 @@ export function createImageStatus(
     fileName: string;
     mimeType: string;
     caption?: string;
+    musicTrackId?: string;
+    musicStartSeconds?: number;
+    musicEndSeconds?: number;
   },
   onProgress?: (percent: number) => void
 ): Promise<StatusItem> {
@@ -88,6 +94,15 @@ export function createImageStatus(
     params.set("fileName", input.fileName || "status");
     if (input.caption?.trim()) {
       params.set("caption", input.caption.trim());
+    }
+    if (input.musicTrackId) {
+      params.set("musicTrackId", input.musicTrackId);
+      if (typeof input.musicStartSeconds === "number") {
+        params.set("musicStartSeconds", String(input.musicStartSeconds));
+      }
+      if (typeof input.musicEndSeconds === "number") {
+        params.set("musicEndSeconds", String(input.musicEndSeconds));
+      }
     }
 
     const url = `${API_BASE_URL}/statuses/image?${params.toString()}`;

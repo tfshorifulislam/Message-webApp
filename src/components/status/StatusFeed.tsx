@@ -12,11 +12,14 @@ import {
   Loader2,
   MessageCircle,
   MoreVertical,
+  Music2,
   Palette,
   Plus,
   RefreshCw,
   Share2,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -38,6 +41,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import MusicPickerDialog from "./MusicPickerDialog";
 import ShareStatusModal from "./ShareStatusModal";
 import {
   createImageStatus,
@@ -49,7 +53,13 @@ import {
   toggleStatusReaction,
 } from "@/lib/api";
 import { onStatusReactionUpdated } from "@/lib/socket";
-import type { AuthUser, Chat, StatusAuthor, StatusItem } from "@/types/chat";
+import type {
+  AuthUser,
+  Chat,
+  StatusAuthor,
+  StatusItem,
+  StatusMusicSelection,
+} from "@/types/chat";
 import { cn } from "@/lib/utils";
 
 const MAX_STATUS_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -184,6 +194,8 @@ const StatusPostRow = memo(function StatusPostRow({
   isDeleting,
   isOpeningChat,
   isHighlighted = false,
+  isMusicMuted = false,
+  onToggleMusicMute,
   onRequestDelete,
   onRequestShare,
   onToggleReaction,
@@ -194,6 +206,8 @@ const StatusPostRow = memo(function StatusPostRow({
   isDeleting: boolean;
   isOpeningChat: boolean;
   isHighlighted?: boolean;
+  isMusicMuted?: boolean;
+  onToggleMusicMute?: () => void;
   onRequestDelete: (statusId: string) => void;
   onRequestShare: (status: StatusItem) => void;
   onToggleReaction: (statusId: string) => void;
@@ -273,6 +287,23 @@ const StatusPostRow = memo(function StatusPostRow({
           </div>
         )}
 
+        {/* Mute/Unmute Control when Status has Music */}
+        {status.music && onToggleMusicMute && (
+          <button
+            type="button"
+            onClick={onToggleMusicMute}
+            aria-label={isMusicMuted ? "Unmute status music" : "Mute status music"}
+            title={isMusicMuted ? "Unmute music" : "Mute music"}
+            className="absolute right-3 top-3 z-10 flex size-9 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/65 active:scale-95"
+          >
+            {isMusicMuted ? (
+              <VolumeX className="size-4" />
+            ) : (
+              <Volume2 className="size-4" />
+            )}
+          </button>
+        )}
+
         {/* TikTok-style Right-Side Vertical Action Rail */}
         <div className="pointer-events-auto absolute right-3 bottom-16 z-10 flex flex-col items-center gap-3.5">
           {/* 1. Like */}
@@ -341,9 +372,18 @@ const StatusPostRow = memo(function StatusPostRow({
         {/* Facebook Reels Bottom Gradient Overlay & Author Info + Three-Dot Menu */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pt-16 pb-4 text-white">
           {status.type === "image" && status.textContent && (
-            <p className="pointer-events-auto mb-3 max-h-24 overflow-y-auto pr-14 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
+            <p className="pointer-events-auto mb-2.5 max-h-24 overflow-y-auto pr-14 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
               {status.textContent}
             </p>
+          )}
+
+          {status.music && (
+            <div className="pointer-events-auto mb-2.5 inline-flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-xs font-medium text-white/95 ring-1 ring-white/15 backdrop-blur-md">
+              <Music2 className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate">
+                {status.music.track.title} · {status.music.track.artist}
+              </span>
+            </div>
           )}
 
           <div className="pointer-events-auto flex items-center justify-between gap-3">
@@ -465,6 +505,10 @@ export default function StatusFeed({
 
   // Composer state
   const [composerOpen, setComposerOpen] = useState(false);
+  const [musicPickerOpen, setMusicPickerOpen] = useState(false);
+  const [selectedMusic, setSelectedMusic] =
+    useState<StatusMusicSelection | null>(null);
+  const [isMusicMuted, setIsMusicMuted] = useState(false);
   const [textContent, setTextContent] = useState("");
   const [selectedBgColor, setSelectedBgColor] = useState<string | null>(null);
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
@@ -705,6 +749,9 @@ export default function StatusFeed({
             fileName: imageFile.name,
             mimeType: imageFile.type || "image/jpeg",
             caption: trimmed || undefined,
+            musicTrackId: selectedMusic?.trackId,
+            musicStartSeconds: selectedMusic?.startSeconds,
+            musicEndSeconds: selectedMusic?.endSeconds,
           },
           (pct) => setUploadProgress(pct)
         );
@@ -712,6 +759,9 @@ export default function StatusFeed({
         created = await createTextStatus({
           textContent: trimmed,
           backgroundColor: selectedBgColor ?? undefined,
+          musicTrackId: selectedMusic?.trackId,
+          musicStartSeconds: selectedMusic?.startSeconds,
+          musicEndSeconds: selectedMusic?.endSeconds,
         });
       }
 
@@ -723,6 +773,7 @@ export default function StatusFeed({
       setTextContent("");
       setSelectedBgColor(null);
       setColorMenuOpen(false);
+      setSelectedMusic(null);
       clearSelectedImage();
       setUploadProgress(0);
       setComposerOpen(false);
@@ -846,6 +897,86 @@ export default function StatusFeed({
       inFlightReactionRef.current.delete(statusId);
       reactionSnapshotRef.current.delete(statusId);
     }
+  }, []);
+
+  const reelAudioRef = useRef<HTMLAudioElement | null>(null);
+  const reelMusicBoundsRef = useRef<{ start: number; end: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reelAudioRef.current) {
+        reelAudioRef.current.pause();
+        reelAudioRef.current.src = "";
+        reelAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeStatus =
+      !isLoading && !composerOpen && !musicPickerOpen
+        ? items[activeIndex]
+        : undefined;
+    const music = activeStatus?.music ?? null;
+
+    if (!music) {
+      reelMusicBoundsRef.current = null;
+      if (reelAudioRef.current) {
+        reelAudioRef.current.pause();
+      }
+      return;
+    }
+
+    if (!reelAudioRef.current) {
+      const audio = new Audio();
+      audio.preload = "metadata";
+      audio.addEventListener("timeupdate", () => {
+        const bounds = reelMusicBoundsRef.current;
+        if (bounds && audio.currentTime >= bounds.end) {
+          audio.currentTime = bounds.start;
+        }
+      });
+      reelAudioRef.current = audio;
+    }
+
+    const audio = reelAudioRef.current;
+    reelMusicBoundsRef.current = {
+      start: music.startSeconds,
+      end: music.endSeconds,
+    };
+    audio.muted = isMusicMuted;
+
+    if (audio.src !== music.track.audioUrl) {
+      audio.src = music.track.audioUrl;
+      audio.currentTime = music.startSeconds;
+    } else if (
+      audio.currentTime < music.startSeconds ||
+      audio.currentTime >= music.endSeconds
+    ) {
+      audio.currentTime = music.startSeconds;
+    }
+
+    if (!isMusicMuted) {
+      void audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
+  }, [activeIndex, composerOpen, isLoading, isMusicMuted, items, musicPickerOpen]);
+
+  const handleToggleMusicMute = useCallback(() => {
+    setIsMusicMuted((prev) => {
+      const next = !prev;
+      const audio = reelAudioRef.current;
+      if (audio) {
+        audio.muted = next;
+        if (!next && reelMusicBoundsRef.current) {
+          void audio.play().catch(() => {});
+        } else if (next) {
+          audio.pause();
+        }
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -1135,6 +1266,8 @@ export default function StatusFeed({
                   isDeleting={deletingId === status.id}
                   isOpeningChat={openingChatForId === status.id}
                   isHighlighted={highlightedStatusId === status.id}
+                  isMusicMuted={isMusicMuted}
+                  onToggleMusicMute={handleToggleMusicMute}
                   onRequestDelete={setConfirmDeleteId}
                   onRequestShare={setSharingStatus}
                   onToggleReaction={(id) => void handleToggleReaction(id)}
@@ -1242,6 +1375,44 @@ export default function StatusFeed({
               )
             )}
 
+            {selectedMusic && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Music2 className="size-4 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-foreground">
+                      {selectedMusic.track.title} — {selectedMusic.track.artist}
+                    </p>
+                    <p className="text-[11px] tabular-nums text-muted-foreground">
+                      Segment: {selectedMusic.startSeconds}s –{" "}
+                      {selectedMusic.endSeconds}s
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setMusicPickerOpen(true)}
+                    className="h-7 cursor-pointer px-2 text-[11px]"
+                  >
+                    Change
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Remove music"
+                    onClick={() => setSelectedMusic(null)}
+                    className="size-7 cursor-pointer rounded-full text-muted-foreground hover:text-destructive"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {posting && uploadProgress > 0 && (
               <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
                 <div
@@ -1282,6 +1453,18 @@ export default function StatusFeed({
                 >
                   <ImagePlus className="mr-1.5 size-4 text-primary" />
                   Photo
+                </Button>
+
+                <Button
+                  type="button"
+                  variant={selectedMusic ? "secondary" : "ghost"}
+                  size="sm"
+                  disabled={posting}
+                  onClick={() => setMusicPickerOpen(true)}
+                  className="h-9 cursor-pointer rounded-lg px-3 text-xs font-medium text-foreground hover:bg-muted"
+                >
+                  <Music2 className="mr-1.5 size-4 text-primary" />
+                  {selectedMusic ? "Change Music" : "Add Music"}
                 </Button>
 
                 {hasTypedText && !imageFile && (
@@ -1409,6 +1592,14 @@ export default function StatusFeed({
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Music Library Picker Dialog */}
+      <MusicPickerDialog
+        open={musicPickerOpen}
+        onOpenChange={setMusicPickerOpen}
+        initialSelection={selectedMusic}
+        onSelectMusic={setSelectedMusic}
+      />
 
       {/* Delete Confirmation Dialog */}
       <Dialog

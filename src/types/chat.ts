@@ -453,6 +453,31 @@ export type StatusAuthor = {
   avatarUrl: string | null;
 };
 
+export type MusicLanguage = "Bangla" | "Hindi" | "English";
+
+export type MusicTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  language: MusicLanguage;
+  genre: string;
+  mood: string;
+  durationSeconds: number;
+  audioUrl: string;
+  coverImageUrl: string | null;
+  licenseType: string;
+  source: string;
+  isTrending: boolean;
+  playCount: number;
+};
+
+export type StatusMusicSelection = {
+  trackId: string;
+  startSeconds: number;
+  endSeconds: number;
+  track: MusicTrack;
+};
+
 export type StatusItem = {
   id: string;
   userId: string;
@@ -467,6 +492,7 @@ export type StatusItem = {
   createdAt: string;
   reactionCount?: number;
   reactedByMe?: boolean;
+  music?: StatusMusicSelection | null;
   author: StatusAuthor;
 };
 
