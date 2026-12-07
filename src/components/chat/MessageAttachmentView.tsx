@@ -8,9 +8,7 @@ import {
   ImageIcon,
   Loader2,
   Lock,
-  X,
 } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { resolveAttachmentUrl } from "@/lib/api";
 import { decryptMediaArrayBuffer } from "@/lib/e2ee/mediaCrypto";
 import { formatAttachmentSize } from "@/lib/imageCompression";
@@ -52,7 +50,6 @@ export default function MessageAttachmentView({
   isMine,
   isSending = false,
 }: MessageAttachmentViewProps) {
-  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null);
   const [decrypting, setDecrypting] = useState(false);
   const [decryptError, setDecryptError] = useState<string | null>(null);
@@ -206,80 +203,21 @@ export default function MessageAttachmentView({
     }
 
     return (
-      <>
-        <div className="group/img relative overflow-hidden rounded-xl">
-          <button
-            type="button"
-            onClick={() => setLightboxOpen(true)}
-            className="block w-full cursor-zoom-in overflow-hidden rounded-xl focus:outline-none"
-            aria-label={`View image ${fileName}`}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={validSrcUrl}
-              alt={fileName}
-              loading="lazy"
-              onError={() => setMediaError(true)}
-              className="max-h-72 w-full max-w-xs rounded-xl object-cover transition-transform duration-200 group-hover/img:scale-[1.01]"
-            />
-          </button>
-          {isSending && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-xs font-medium text-white backdrop-blur-[1px]">
-              Uploading...
-            </div>
-          )}
-        </div>
-
-        <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
-          <DialogContent
-            showCloseButton={false}
-            className="max-w-4xl border-none bg-black/95 p-2 text-white shadow-2xl sm:p-4"
-          >
-            <DialogTitle className="sr-only">{fileName}</DialogTitle>
-            <div className="flex items-center justify-between gap-2 pb-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-white">
-                  {fileName}
-                </p>
-                {byteSize > 0 && (
-                  <p className="text-xs text-white/60">
-                    {formatAttachmentSize(byteSize)}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {validDownloadHref && (
-                  <a
-                    href={validDownloadHref}
-                    download={fileName}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/10 px-3 text-xs font-medium text-white transition-colors hover:bg-white/20"
-                  >
-                    <Download className="size-3.5" />
-                    Download
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setLightboxOpen(false)}
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
-                  aria-label="Close viewer"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex max-h-[80vh] items-center justify-center overflow-auto">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={validSrcUrl}
-                alt={fileName}
-                onError={() => setMediaError(true)}
-                className="max-h-[78vh] w-auto rounded-lg object-contain"
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
-      </>
+      <div className="group/img relative overflow-hidden rounded-xl">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={validSrcUrl}
+          alt={fileName}
+          loading="lazy"
+          onError={() => setMediaError(true)}
+          className="max-h-72 w-full max-w-xs rounded-xl object-cover"
+        />
+        {isSending && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-xs font-medium text-white backdrop-blur-[1px]">
+            Uploading...
+          </div>
+        )}
+      </div>
     );
   }
 

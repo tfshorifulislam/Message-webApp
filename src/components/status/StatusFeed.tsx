@@ -187,7 +187,6 @@ const StatusPostRow = memo(function StatusPostRow({
   onRequestDelete,
   onRequestShare,
   onToggleReaction,
-  onOpenImage,
   onOpenChat,
 }: {
   status: StatusItem;
@@ -198,7 +197,6 @@ const StatusPostRow = memo(function StatusPostRow({
   onRequestDelete: (statusId: string) => void;
   onRequestShare: (status: StatusItem) => void;
   onToggleReaction: (statusId: string) => void;
-  onOpenImage: (url: string, alt: string) => void;
   onOpenChat?: (statusId: string, author: StatusAuthor) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -246,19 +244,11 @@ const StatusPostRow = memo(function StatusPostRow({
         {status.type === "image" && (
           <div className="absolute inset-0 flex items-center justify-center bg-black">
             {resolvedImageUrl && !imgFailed ? (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenImage(
-                    resolvedImageUrl,
-                    status.textContent || `${status.author.name}'s status`
-                  )
-                }
+              <div
                 className={cn(
-                  "relative flex h-full w-full cursor-zoom-in items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "relative flex h-full w-full items-center justify-center",
                   !imgLoaded && "animate-pulse bg-white/5"
                 )}
-                aria-label="View full image"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -273,7 +263,7 @@ const StatusPostRow = memo(function StatusPostRow({
                     imgLoaded ? "opacity-100" : "opacity-0"
                   )}
                 />
-              </button>
+              </div>
             ) : (
               <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-white/70">
                 <AlertCircle className="size-4" />
@@ -484,12 +474,6 @@ export default function StatusFeed({
   const [posting, setPosting] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-
-  // Lightbox state
-  const [lightbox, setLightbox] = useState<{
-    url: string;
-    alt: string;
-  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -784,10 +768,6 @@ export default function StatusFeed({
     [onOpenChatWithUser, openingChatForId]
   );
 
-  const handleOpenImage = useCallback((url: string, alt: string) => {
-    setLightbox({ url, alt });
-  }, []);
-
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const inFlightReactionRef = useRef<Set<string>>(new Set());
@@ -943,8 +923,7 @@ export default function StatusFeed({
       if (
         composerOpen ||
         Boolean(confirmDeleteId) ||
-        Boolean(sharingStatus) ||
-        Boolean(lightbox)
+        Boolean(sharingStatus)
       ) {
         return;
       }
@@ -972,7 +951,6 @@ export default function StatusFeed({
     activeIndex,
     composerOpen,
     confirmDeleteId,
-    lightbox,
     scrollToReelIndex,
     sharingStatus,
   ]);
@@ -1160,7 +1138,6 @@ export default function StatusFeed({
                   onRequestDelete={setConfirmDeleteId}
                   onRequestShare={setSharingStatus}
                   onToggleReaction={(id) => void handleToggleReaction(id)}
-                  onOpenImage={handleOpenImage}
                   onOpenChat={onOpenChatWithUser ? handleOpenChat : undefined}
                 />
               ))}
@@ -1493,30 +1470,6 @@ export default function StatusFeed({
           onShare={onShareStatus}
         />
       )}
-
-      {/* Image Lightbox */}
-      <Dialog
-        open={Boolean(lightbox)}
-        onOpenChange={(open) => {
-          if (!open) setLightbox(null);
-        }}
-      >
-        <DialogContent className="max-w-4xl border-none bg-black/95 p-2 text-white sm:p-4">
-          <DialogTitle className="sr-only">
-            {lightbox?.alt || "Status image"}
-          </DialogTitle>
-          {lightbox && (
-            <div className="flex max-h-[85vh] items-center justify-center overflow-auto">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={lightbox.url}
-                alt={lightbox.alt}
-                className="max-h-[82vh] w-auto rounded-xl object-contain"
-              />
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
