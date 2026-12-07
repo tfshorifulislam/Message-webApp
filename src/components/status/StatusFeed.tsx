@@ -5,11 +5,14 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   ImagePlus,
   Loader2,
   MessageCircle,
   MoreVertical,
   Palette,
+  Plus,
   RefreshCw,
   Share2,
   Trash2,
@@ -17,7 +20,6 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -87,12 +89,17 @@ function getContrastTextColor(hex: string): string {
   return luminance > 0.62 ? "#17232c" : "#ffffff";
 }
 
+const REEL_CARD_CLASS =
+  "relative aspect-[9/16] w-[min(100cqw,calc(100cqh*9/16))] h-[min(100cqh,calc(100cqw*16/9))] overflow-hidden rounded-2xl border border-border/70 bg-black text-white shadow-[0_10px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)]";
+
 function TextStatusStage({
   text,
   backgroundColor,
+  className,
 }: {
   text: string;
   backgroundColor: string | null;
+  className?: string;
 }) {
   const trimmed = text.trim();
   const len = trimmed.length;
@@ -115,7 +122,8 @@ function TextStatusStage({
       className={cn(
         STATUS_STAGE_CLASS,
         "flex items-center justify-center p-6 text-center transition-colors duration-200 sm:p-10",
-        !backgroundColor && "bg-muted/50 text-foreground"
+        !backgroundColor && "bg-muted/50 text-foreground",
+        className
       )}
       style={customStyle}
     >
@@ -147,14 +155,21 @@ function formatFeedTime(iso: string): string {
 
 function StatusPostSkeleton() {
   return (
-    <div className="flex w-full gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground [overflow-anchor:none]">
-      <Skeleton className="size-10 shrink-0 rounded-full" />
-      <div className="min-w-0 flex-1 space-y-2.5 pt-0.5">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-3.5 w-28 rounded-full" />
-          <Skeleton className="h-3 w-20 rounded-full" />
+    <div className="flex h-full min-h-full w-full shrink-0 snap-start snap-always items-center justify-center px-3 py-3 sm:px-6 sm:py-5 [container-type:size] [overflow-anchor:none]">
+      <div
+        className={cn(
+          REEL_CARD_CLASS,
+          "flex flex-col justify-end bg-card/80 p-4 text-foreground"
+        )}
+      >
+        <Skeleton className="absolute inset-0 rounded-none opacity-40" />
+        <div className="relative z-10 flex items-center gap-3">
+          <Skeleton className="size-10 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Skeleton className="h-3.5 w-32 rounded-full" />
+            <Skeleton className="h-3 w-24 rounded-full" />
+          </div>
         </div>
-        <Skeleton className="aspect-[16/10] w-full rounded-xl" />
       </div>
     </div>
   );
@@ -189,172 +204,182 @@ const StatusPostRow = memo(function StatusPostRow({
       : null;
 
   return (
-    <article
+    <div
       data-status-id={status.id}
-      className={cn(
-        "flex w-full flex-col gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-5 text-card-foreground transition-colors hover:bg-card/90 [contain:layout_style]",
-        isHighlighted && "bg-primary/[0.06] ring-2 ring-inset ring-primary/70"
-      )}
+      className="flex h-full min-h-full w-full shrink-0 snap-start snap-always items-center justify-center px-3 py-3 sm:px-6 sm:py-5 [container-type:size]"
     >
-      {/* Author Header Row */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar className="size-10 shrink-0 ring-1 ring-border">
-            <AvatarImage
-              src={status.author.avatarUrl ?? undefined}
-              alt={status.author.name}
+      <article
+        className={cn(
+          REEL_CARD_CLASS,
+          "transition-all [contain:layout_style]",
+          isHighlighted && "ring-2 ring-primary/90"
+        )}
+      >
+        {/* Full-Area Text Status — centered vertically and horizontally */}
+        {status.type === "text" && status.textContent && (
+          <div className="absolute inset-0">
+            <TextStatusStage
+              text={status.textContent}
+              backgroundColor={status.backgroundColor}
+              className="h-full w-full rounded-none border-0 pb-24"
             />
-            <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
-              {status.author.name.slice(0, 2).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-
-          <div className="min-w-0">
-            <p className="truncate text-[15px] font-bold leading-tight text-foreground">
-              {status.author.name}
-            </p>
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="truncate">@{status.author.username}</span>
-              <span className="shrink-0 text-muted-foreground/60">·</span>
-              <time
-                dateTime={status.createdAt}
-                title={new Date(status.createdAt).toLocaleString()}
-                className="shrink-0"
-              >
-                {formatFeedTime(status.createdAt)}
-              </time>
-            </div>
           </div>
-        </div>
+        )}
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!isMine &&
-            (onOpenChat ? (
-              <Button
+        {/* Full-Area Image Status — no distortion */}
+        {status.type === "image" && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black">
+            {resolvedImageUrl && !imgFailed ? (
+              <button
                 type="button"
-                size="sm"
-                disabled={isOpeningChat}
-                onClick={() => onOpenChat(status.id, status.author)}
-                aria-label={`Chat with ${status.author.name}`}
-                className="h-8 cursor-pointer rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90 disabled:opacity-60"
-              >
-                {isOpeningChat ? (
-                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                ) : (
-                  <MessageCircle className="mr-1.5 size-3.5" />
+                onClick={() =>
+                  onOpenImage(
+                    resolvedImageUrl,
+                    status.textContent || `${status.author.name}'s status`
+                  )
+                }
+                className={cn(
+                  "relative flex h-full w-full cursor-zoom-in items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  !imgLoaded && "animate-pulse bg-white/5"
                 )}
-                Chat
-              </Button>
-            ) : (
-              <Link
-                href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
-                aria-label={`Chat with ${status.author.name}`}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                aria-label="View full image"
               >
-                <MessageCircle className="size-3.5" />
-                <span>Chat</span>
-              </Link>
-            ))}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={isDeleting}
-                  aria-label="Status options"
-                  title="More options"
-                  className="size-8 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={resolvedImageUrl}
+                  alt={status.textContent || `${status.author.name}'s status`}
+                  loading="lazy"
+                  decoding="async"
+                  onLoad={() => setImgLoaded(true)}
+                  onError={() => setImgFailed(true)}
+                  className={cn(
+                    "h-full w-full object-contain transition-opacity duration-200",
+                    imgLoaded ? "opacity-100" : "opacity-0"
+                  )}
                 />
-              }
-            >
-              {isDeleting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <MoreVertical className="size-4" />
-              )}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44 rounded-xl">
-              {isMine ? (
-                <DropdownMenuItem
-                  onClick={() => onRequestDelete(status.id)}
-                  disabled={isDeleting}
-                  className="cursor-pointer gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
-                >
-                  <Trash2 className="size-4" />
-                  <span>Delete Status</span>
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  onClick={() => onRequestShare(status)}
-                  className="cursor-pointer gap-2"
-                >
-                  <Share2 className="size-4" />
-                  <span>Share Status</span>
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
+              </button>
+            ) : (
+              <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-white/70">
+                <AlertCircle className="size-4" />
+                <span>Unable to load image</span>
+              </div>
+            )}
+          </div>
+        )}
 
-      {/* Text Status — fixed display dimensions, centered wrapping typography */}
-      {status.type === "text" && status.textContent && (
-        <TextStatusStage
-          text={status.textContent}
-          backgroundColor={status.backgroundColor}
-        />
-      )}
-
-      {/* Image Status — directly in timeline with rounded corners */}
-      {status.type === "image" && (
-        <div className="space-y-2.5">
-          {status.textContent && (
-            <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55] text-foreground">
+        {/* Facebook Reels Bottom Gradient Overlay & Consistent Info/Actions */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pt-16 pb-4 text-white">
+          {status.type === "image" && status.textContent && (
+            <p className="pointer-events-auto mb-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
               {status.textContent}
             </p>
           )}
 
-          {resolvedImageUrl && !imgFailed ? (
-            <button
-              type="button"
-              onClick={() =>
-                onOpenImage(
-                  resolvedImageUrl,
-                  status.textContent || `${status.author.name}'s status`
-                )
-              }
-              className={cn(
-                "relative inline-block max-w-full cursor-zoom-in overflow-hidden rounded-2xl border border-border bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                !imgLoaded && "min-h-44 min-w-64 animate-pulse"
-              )}
-              aria-label="View full image"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={resolvedImageUrl}
-                alt={status.textContent || `${status.author.name}'s status`}
-                loading="lazy"
-                decoding="async"
-                onLoad={() => setImgLoaded(true)}
-                onError={() => setImgFailed(true)}
-                className={cn(
-                  "block max-h-[480px] w-auto max-w-full object-contain transition-opacity duration-200",
-                  imgLoaded ? "opacity-100" : "opacity-0"
-                )}
-              />
-            </button>
-          ) : (
-            <div className="flex h-36 max-w-sm items-center justify-center gap-2 rounded-2xl border border-border bg-muted/30 text-xs text-muted-foreground">
-              <AlertCircle className="size-4" />
-              <span>Unable to load image</span>
+          <div className="pointer-events-auto flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Avatar className="size-10 shrink-0 ring-2 ring-white/25">
+                <AvatarImage
+                  src={status.author.avatarUrl ?? undefined}
+                  alt={status.author.name}
+                />
+                <AvatarFallback className="bg-primary/80 text-xs font-semibold text-primary-foreground">
+                  {status.author.name.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-semibold leading-tight text-white drop-shadow-xs">
+                  {status.author.name}
+                </p>
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-white/80">
+                  <span className="truncate">@{status.author.username}</span>
+                  <span className="shrink-0 text-white/55">·</span>
+                  <time
+                    dateTime={status.createdAt}
+                    title={new Date(status.createdAt).toLocaleString()}
+                    className="shrink-0"
+                  >
+                    {formatFeedTime(status.createdAt)}
+                  </time>
+                </div>
+              </div>
             </div>
-          )}
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {!isMine &&
+                (onOpenChat ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isOpeningChat}
+                    onClick={() => onOpenChat(status.id, status.author)}
+                    aria-label={`Chat with ${status.author.name}`}
+                    className="h-8 cursor-pointer rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-60"
+                  >
+                    {isOpeningChat ? (
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    ) : (
+                      <MessageCircle className="mr-1.5 size-3.5" />
+                    )}
+                    Chat
+                  </Button>
+                ) : (
+                  <Link
+                    href={`/?chat=${encodeURIComponent(`@${status.author.username}`)}`}
+                    aria-label={`Chat with ${status.author.name}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                  >
+                    <MessageCircle className="size-3.5" />
+                    <span>Chat</span>
+                  </Link>
+                ))}
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={isDeleting}
+                      aria-label="Status options"
+                      title="More options"
+                      className="size-8 shrink-0 cursor-pointer rounded-full text-white/90 hover:bg-white/15 hover:text-white"
+                    />
+                  }
+                >
+                  {isDeleting ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <MoreVertical className="size-4" />
+                  )}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44 rounded-xl">
+                  {isMine ? (
+                    <DropdownMenuItem
+                      onClick={() => onRequestDelete(status.id)}
+                      disabled={isDeleting}
+                      className="cursor-pointer gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+                    >
+                      <Trash2 className="size-4" />
+                      <span>Delete Status</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      onClick={() => onRequestShare(status)}
+                      className="cursor-pointer gap-2"
+                    >
+                      <Share2 className="size-4" />
+                      <span>Share Status</span>
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
         </div>
-      )}
-    </article>
+      </article>
+    </div>
   );
 });
 
@@ -397,6 +422,7 @@ export default function StatusFeed({
   const fetchedTargetRef = useRef<string | null>(null);
 
   // Composer state
+  const [composerOpen, setComposerOpen] = useState(false);
   const [textContent, setTextContent] = useState("");
   const [selectedBgColor, setSelectedBgColor] = useState<string | null>(null);
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
@@ -405,6 +431,7 @@ export default function StatusFeed({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [posting, setPosting] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
 
   // Lightbox state
   const [lightbox, setLightbox] = useState<{
@@ -625,6 +652,9 @@ export default function StatusFeed({
       setColorMenuOpen(false);
       clearSelectedImage();
       setUploadProgress(0);
+      setComposerOpen(false);
+      setActiveIndex(0);
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setComposerError(
         err instanceof Error ? err.message : "Failed to publish status"
@@ -675,381 +705,260 @@ export default function StatusFeed({
   const canPost =
     Boolean(hasTypedText || imageFile) && !exceedsTextLimit && !posting;
 
+  const scrollToReelIndex = useCallback(
+    (nextIndex: number) => {
+      const container = scrollContainerRef.current;
+      if (!container || items.length === 0) return;
+      const clamped = Math.max(0, Math.min(items.length - 1, nextIndex));
+      const slideHeight = container.clientHeight;
+      if (slideHeight <= 0) return;
+      container.scrollTo({
+        top: clamped * slideHeight,
+        behavior: "smooth",
+      });
+      setActiveIndex(clamped);
+    },
+    [items.length]
+  );
+
+  const handleReelScroll = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const slideHeight = container.clientHeight;
+    if (slideHeight <= 0) return;
+    const nextIdx = Math.round(container.scrollTop / slideHeight);
+    setActiveIndex((prev) => (prev === nextIdx ? prev : nextIdx));
+  }, []);
+
+  useEffect(() => {
+    setActiveIndex(0);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [onlyMine]);
+
+  useEffect(() => {
+    if (
+      items.length > 0 &&
+      activeIndex >= items.length - 2 &&
+      hasMore &&
+      !isLoadingMore
+    ) {
+      void loadMore();
+    }
+  }, [activeIndex, items.length, hasMore, isLoadingMore, loadMore]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        composerOpen ||
+        Boolean(confirmDeleteId) ||
+        Boolean(sharingStatus) ||
+        Boolean(lightbox)
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "j") {
+        e.preventDefault();
+        scrollToReelIndex(activeIndex + 1);
+      } else if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "k") {
+        e.preventDefault();
+        scrollToReelIndex(activeIndex - 1);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    activeIndex,
+    composerOpen,
+    confirmDeleteId,
+    lightbox,
+    scrollToReelIndex,
+    sharingStatus,
+  ]);
+
   return (
-    <div
-      ref={scrollContainerRef}
-      className="custom-scrollbar h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-transparent text-foreground [overflow-anchor:auto]"
-    >
-      {/* Full-Height Feed Column with Left & Right Borders */}
-      <div
-        className="mx-auto min-h-full w-full max-w-[680px]"
-        style={{
-          borderLeft:
-            "1px solid color-mix(in srgb, var(--foreground) 18%, transparent)",
-          borderRight:
-            "1px solid color-mix(in srgb, var(--foreground) 18%, transparent)",
-        }}
-      >
-        {/* Sticky Header & Composer Section */}
-        <div className="sticky top-0 z-20">
-          {/* X-style Minimalist Tab Navigation Header */}
-          <div className="flex items-stretch border-b border-foreground/15 bg-card">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                aria-label="Back to chats"
-                className="flex w-11 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground md:hidden"
-              >
-                <ArrowLeft className="size-4" />
-              </button>
-            )}
-
-            <div
-              role="tablist"
-              aria-label="Status feed filter"
-              className="grid flex-1 grid-cols-2"
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-foreground">
+      {/* Compact Floating Header */}
+      <div className="z-20 shrink-0 px-3 pt-2.5 pb-1 sm:px-6">
+        <div className="mx-auto flex h-12 w-full max-w-[600px] items-center gap-2 rounded-2xl border border-border/60 bg-card/85 px-2.5 shadow-sm backdrop-blur-md sm:px-3.5">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to chats"
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground md:hidden"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!onlyMine}
-                onClick={() => setOnlyMine(false)}
-                className={cn(
-                  "relative flex h-12 cursor-pointer items-center justify-center text-sm transition-colors duration-150 hover:bg-foreground/[0.04]",
-                  !onlyMine
-                    ? "font-bold text-foreground"
-                    : "font-medium text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>Discover</span>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute bottom-0 left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-[#1d9bf0] transition-all duration-200",
-                    !onlyMine ? "w-14 opacity-100" : "w-0 opacity-0"
-                  )}
-                />
-              </button>
+              <ArrowLeft className="size-4" />
+            </button>
+          )}
 
-              <button
-                type="button"
-                role="tab"
-                aria-selected={onlyMine}
-                onClick={() => setOnlyMine(true)}
+          <div
+            role="tablist"
+            aria-label="Status feed filter"
+            className="mx-auto grid w-full max-w-[260px] flex-1 grid-cols-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!onlyMine}
+              onClick={() => setOnlyMine(false)}
+              className={cn(
+                "relative flex h-12 cursor-pointer items-center justify-center text-sm transition-colors duration-150 hover:bg-foreground/[0.04]",
+                !onlyMine
+                  ? "font-bold text-foreground"
+                  : "font-medium text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span>Discover</span>
+              <span
+                aria-hidden="true"
                 className={cn(
-                  "relative flex h-12 cursor-pointer items-center justify-center text-sm transition-colors duration-150 hover:bg-foreground/[0.04]",
-                  onlyMine
-                    ? "font-bold text-foreground"
-                    : "font-medium text-muted-foreground hover:text-foreground"
+                  "absolute bottom-0 left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-[#1d9bf0] transition-all duration-200",
+                  !onlyMine ? "w-14 opacity-100" : "w-0 opacity-0"
                 )}
-              >
-                <span>My Status</span>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute bottom-0 left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-[#1d9bf0] transition-all duration-200",
-                    onlyMine ? "w-16 opacity-100" : "w-0 opacity-0"
-                  )}
-                />
-              </button>
-            </div>
+              />
+            </button>
 
+            <button
+              type="button"
+              role="tab"
+              aria-selected={onlyMine}
+              onClick={() => setOnlyMine(true)}
+              className={cn(
+                "relative flex h-12 cursor-pointer items-center justify-center text-sm transition-colors duration-150 hover:bg-foreground/[0.04]",
+                onlyMine
+                  ? "font-bold text-foreground"
+                  : "font-medium text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span>My Day</span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute bottom-0 left-1/2 h-[3px] -translate-x-1/2 rounded-full bg-[#1d9bf0] transition-all duration-200",
+                  onlyMine ? "w-16 opacity-100" : "w-0 opacity-0"
+                )}
+              />
+            </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setComposerOpen(true)}
+              className="h-8 cursor-pointer rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90"
+            >
+              <Plus className="mr-1 size-3.5" />
+              New
+            </Button>
             <button
               type="button"
               onClick={() => void loadInitial()}
               aria-label="Refresh statuses"
               title="Refresh"
-              className="flex w-11 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
             >
               <RefreshCw
                 className={cn("size-4", isLoading && "animate-spin")}
               />
             </button>
           </div>
-
-          {/* Continuous Status Composer */}
-          <Card className="rounded-none border-0 border-b border-foreground/15 bg-card shadow-none ring-0">
-            <CardContent>
-              <form onSubmit={handlePublish} className="space-y-3">
-                <div className="flex items-start gap-3">
-                  <Avatar className="mt-0.5 size-10 shrink-0 ring-1 ring-border">
-                    <AvatarImage
-                      src={currentUser.avatarUrl ?? undefined}
-                      alt={currentUser.name}
-                    />
-                    <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
-                      {currentUser.name.slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-
-                  <Textarea
-                    value={textContent}
-                    onChange={(e) => handleTextChange(e.target.value)}
-                    maxLength={
-                      isImageMode
-                        ? MAX_IMAGE_CAPTION_LENGTH
-                        : MAX_TEXT_STATUS_LENGTH
-                    }
-                    rows={2}
-                    placeholder="What's on your mind?"
-                    className="min-h-12 flex-1 resize-none border-none bg-transparent px-1 py-1.5 text-[15px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
-                  />
-                </div>
-
-                {/* Live Preview: Shown for Image Status OR when a Background Color is selected for Text Status */}
-                {imagePreviewUrl ? (
-                  <div className={cn(STATUS_STAGE_CLASS, "bg-muted/40")}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={imagePreviewUrl}
-                      alt="Selected status preview"
-                      className="h-full w-full object-contain"
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="icon-sm"
-                      onClick={clearSelectedImage}
-                      aria-label="Remove image"
-                      className="absolute right-2.5 top-2.5 size-8 cursor-pointer rounded-full bg-black/65 text-white hover:bg-black/85"
-                    >
-                      <X className="size-4" />
-                    </Button>
-                  </div>
-                ) : (
-                  hasTypedText &&
-                  selectedBgColor && (
-                    <TextStatusStage
-                      text={textContent}
-                      backgroundColor={selectedBgColor}
-                    />
-                  )
-                )}
-
-                {posting && uploadProgress > 0 && (
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-150"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-                )}
-
-                {composerError && (
-                  <p className="text-xs font-medium text-destructive">
-                    {composerError}
-                  </p>
-                )}
-
-                <Separator />
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif,image/heic"
-                      className="hidden"
-                      onChange={(e) => {
-                        handleSelectImageFile(e.target.files?.[0]);
-                        e.target.value = "";
-                      }}
-                    />
-
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={posting}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-9 cursor-pointer rounded-lg px-3 text-xs font-medium text-foreground hover:bg-muted"
-                    >
-                      <ImagePlus className="mr-1.5 size-4 text-primary" />
-                      Photo
-                    </Button>
-
-                    {/* Background color option appears only after user enters text (and not uploading an image) */}
-                    {hasTypedText && !imageFile && (
-                      <DropdownMenu
-                        open={colorMenuOpen}
-                        onOpenChange={setColorMenuOpen}
-                      >
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant={selectedBgColor ? "secondary" : "ghost"}
-                              size="sm"
-                              disabled={posting}
-                              className="h-9 cursor-pointer rounded-lg px-3 text-xs font-medium"
-                            />
-                          }
-                        >
-                          <Palette className="mr-1.5 size-4 text-primary" />
-                          <span>Background color</span>
-                          {selectedBgColor && (
-                            <span
-                              aria-hidden="true"
-                              className="ml-2 inline-block size-3.5 rounded-full ring-1 ring-border"
-                              style={{ backgroundColor: selectedBgColor }}
-                            />
-                          )}
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          align="start"
-                          sideOffset={6}
-                          className="w-60 p-3"
-                        >
-                          <div className="mb-2 flex items-center justify-between">
-                            <span className="text-xs font-semibold text-foreground">
-                              Choose background
-                            </span>
-                            {selectedBgColor && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedBgColor(null);
-                                  setColorMenuOpen(false);
-                                }}
-                                className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-4 gap-2">
-                            {STATUS_BG_COLORS.map((swatch) => {
-                              const active = selectedBgColor === swatch.hex;
-                              return (
-                                <button
-                                  key={swatch.hex}
-                                  type="button"
-                                  aria-label={swatch.label}
-                                  title={swatch.label}
-                                  onClick={() => {
-                                    setSelectedBgColor(swatch.hex);
-                                    setColorMenuOpen(false);
-                                  }}
-                                  className={cn(
-                                    "h-9 w-full cursor-pointer rounded-lg transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                    active
-                                      ? "ring-2 ring-foreground ring-offset-2 ring-offset-popover"
-                                      : "ring-1 ring-border/70"
-                                  )}
-                                  style={{ backgroundColor: swatch.hex }}
-                                />
-                              );
-                            })}
-                          </div>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    {!isImageMode ? (
-                      <span
-                        className={cn(
-                          "text-xs tabular-nums",
-                          exceedsTextLimit
-                            ? "font-medium text-destructive"
-                            : textContent.length >= 450
-                              ? "text-amber-500"
-                              : "text-muted-foreground"
-                        )}
-                      >
-                        {textContent.length} / {MAX_TEXT_STATUS_LENGTH}
-                      </span>
-                    ) : (
-                      textContent.length > 0 && (
-                        <span
-                          className={cn(
-                            "text-xs tabular-nums",
-                            textContent.length > 650
-                              ? "text-amber-500"
-                              : "text-muted-foreground"
-                          )}
-                        >
-                          {textContent.length} / {MAX_IMAGE_CAPTION_LENGTH}
-                        </span>
-                      )
-                    )}
-                    <Button
-                      type="submit"
-                      disabled={!canPost}
-                      size="sm"
-                      className="h-9 cursor-pointer rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-45"
-                    >
-                      {posting ? (
-                        <>
-                          <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                          Publishing...
-                        </>
-                      ) : (
-                        "Publish"
-                      )}
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
         </div>
+      </div>
 
-        {/* Status Post List (normal flow, spaced vertically, full width) */}
-        <div className="pt-3 pb-6">
-          {unavailableStatusNotice && (
-            <div className="mb-3 flex items-center justify-between gap-3 border-y border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="size-4 shrink-0" />
-                <span>
-                  Status unavailable — this post may have been deleted or
-                  expired.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUnavailableStatusNotice(false)}
-                aria-label="Dismiss notice"
-                className="cursor-pointer rounded-full p-1 hover:bg-destructive/15"
-              >
-                <X className="size-3.5" />
-              </button>
+      {unavailableStatusNotice && (
+        <div className="z-20 shrink-0 border-b border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+          <div className="mx-auto flex max-w-[680px] items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="size-4 shrink-0" />
+              <span>
+                Status unavailable — this post may have been deleted or expired.
+              </span>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setUnavailableStatusNotice(false)}
+              aria-label="Dismiss notice"
+              className="cursor-pointer rounded-full p-1 hover:bg-destructive/15"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Vertical Snap-Scroll Reels Viewport */}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleReelScroll}
+          className="no-scrollbar h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain scroll-smooth"
+        >
           {isLoading ? (
-            <div className="space-y-3">
-              <StatusPostSkeleton />
-              <StatusPostSkeleton />
-              <StatusPostSkeleton />
-            </div>
+            <StatusPostSkeleton />
           ) : error ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-none border-y border-foreground/15 bg-card px-4 py-12 text-center text-card-foreground">
-              <AlertCircle className="size-6 text-destructive" />
-              <p className="text-sm font-medium text-foreground">{error}</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void loadInitial()}
-                className="cursor-pointer rounded-full"
+            <div className="flex h-full min-h-full w-full items-center justify-center px-4">
+              <div
+                className={cn(
+                  REEL_CARD_CLASS,
+                  "flex w-full max-w-[460px] flex-col items-center justify-center gap-3 px-6 py-12 text-center"
+                )}
               >
-                Try again
-              </Button>
+                <AlertCircle className="size-6 text-destructive" />
+                <p className="text-sm font-medium text-foreground">{error}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadInitial()}
+                  className="cursor-pointer rounded-full"
+                >
+                  Try again
+                </Button>
+              </div>
             </div>
           ) : items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-none border-y border-foreground/15 bg-card px-4 py-14 text-center text-card-foreground">
-              <p className="text-base font-semibold text-foreground">
-                {onlyMine ? "No Status posts from you yet" : "No Status posts yet"}
-              </p>
-              <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                Share a thought or photo above. Public Status posts stay
-                visible for 24 hours.
-              </p>
+            <div className="flex h-full min-h-full w-full items-center justify-center px-4">
+              <div
+                className={cn(
+                  REEL_CARD_CLASS,
+                  "flex w-full max-w-[460px] flex-col items-center justify-center gap-3 px-6 py-14 text-center"
+                )}
+              >
+                <p className="text-base font-semibold text-foreground">
+                  {onlyMine
+                    ? "No Status posts from you yet"
+                    : "No Status posts yet"}
+                </p>
+                <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
+                  Share a thought or photo. Public Status posts stay visible for
+                  24 hours.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setComposerOpen(true)}
+                  className="mt-1 cursor-pointer rounded-full"
+                >
+                  <Plus className="mr-1.5 size-4" />
+                  Create Status
+                </Button>
+              </div>
             </div>
           ) : (
-            <div className="space-y-3">
+            <>
               {items.map((status) => (
                 <StatusPostRow
                   key={status.id}
@@ -1065,17 +974,274 @@ export default function StatusFeed({
                 />
               ))}
 
-              {isLoadingMore && (
-                <div className="[overflow-anchor:none]">
-                  <StatusPostSkeleton />
-                </div>
-              )}
+              {isLoadingMore && <StatusPostSkeleton />}
 
-              <div ref={sentinelRef} className="h-4 [overflow-anchor:none]" />
-            </div>
+              <div ref={sentinelRef} className="h-px w-full shrink-0" />
+            </>
           )}
         </div>
+
+        {/* Desktop Reels Navigation Controls */}
+        {!isLoading && !error && items.length > 0 && (
+          <div className="pointer-events-none absolute right-5 top-1/2 z-10 hidden -translate-y-1/2 flex-col items-center gap-2.5 md:flex">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={activeIndex <= 0}
+              onClick={() => scrollToReelIndex(activeIndex - 1)}
+              aria-label="Previous Status"
+              title="Previous Status (Up Arrow)"
+              className="pointer-events-auto size-10 cursor-pointer rounded-full border border-border/70 bg-card/90 text-foreground shadow-md backdrop-blur-md hover:bg-card hover:text-foreground disabled:opacity-35"
+            >
+              <ChevronUp className="size-5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={activeIndex >= items.length - 1}
+              onClick={() => scrollToReelIndex(activeIndex + 1)}
+              aria-label="Next Status"
+              title="Next Status (Down Arrow)"
+              className="pointer-events-auto size-10 cursor-pointer rounded-full border border-border/70 bg-card/90 text-foreground shadow-md backdrop-blur-md hover:bg-card hover:text-foreground disabled:opacity-35"
+            >
+              <ChevronDown className="size-5" />
+            </Button>
+          </div>
+        )}
       </div>
+
+      {/* Create Status Composer Dialog */}
+      <Dialog open={composerOpen} onOpenChange={setComposerOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Create Status</DialogTitle>
+            <DialogDescription>
+              Share a thought or photo. Public Status posts stay visible for 24
+              hours.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePublish} className="space-y-3">
+            <div className="flex items-start gap-3">
+              <Avatar className="mt-0.5 size-10 shrink-0 ring-1 ring-border">
+                <AvatarImage
+                  src={currentUser.avatarUrl ?? undefined}
+                  alt={currentUser.name}
+                />
+                <AvatarFallback className="bg-primary/20 text-xs font-semibold text-foreground">
+                  {currentUser.name.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+
+              <Textarea
+                value={textContent}
+                onChange={(e) => handleTextChange(e.target.value)}
+                maxLength={
+                  isImageMode ? MAX_IMAGE_CAPTION_LENGTH : MAX_TEXT_STATUS_LENGTH
+                }
+                rows={3}
+                placeholder="What's on your mind?"
+                className="min-h-16 flex-1 resize-none border-none bg-transparent px-1 py-1.5 text-[15px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
+              />
+            </div>
+
+            {imagePreviewUrl ? (
+              <div className={cn(STATUS_STAGE_CLASS, "bg-muted/40")}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imagePreviewUrl}
+                  alt="Selected status preview"
+                  className="h-full w-full object-contain"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon-sm"
+                  onClick={clearSelectedImage}
+                  aria-label="Remove image"
+                  className="absolute right-2.5 top-2.5 size-8 cursor-pointer rounded-full bg-black/65 text-white hover:bg-black/85"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+            ) : (
+              hasTypedText &&
+              selectedBgColor && (
+                <TextStatusStage
+                  text={textContent}
+                  backgroundColor={selectedBgColor}
+                />
+              )
+            )}
+
+            {posting && uploadProgress > 0 && (
+              <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-150"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+            )}
+
+            {composerError && (
+              <p className="text-xs font-medium text-destructive">
+                {composerError}
+              </p>
+            )}
+
+            <Separator />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/heic"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectImageFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={posting}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-9 cursor-pointer rounded-lg px-3 text-xs font-medium text-foreground hover:bg-muted"
+                >
+                  <ImagePlus className="mr-1.5 size-4 text-primary" />
+                  Photo
+                </Button>
+
+                {hasTypedText && !imageFile && (
+                  <DropdownMenu
+                    open={colorMenuOpen}
+                    onOpenChange={setColorMenuOpen}
+                  >
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant={selectedBgColor ? "secondary" : "ghost"}
+                          size="sm"
+                          disabled={posting}
+                          className="h-9 cursor-pointer rounded-lg px-3 text-xs font-medium"
+                        />
+                      }
+                    >
+                      <Palette className="mr-1.5 size-4 text-primary" />
+                      <span>Background color</span>
+                      {selectedBgColor && (
+                        <span
+                          aria-hidden="true"
+                          className="ml-2 inline-block size-3.5 rounded-full ring-1 ring-border"
+                          style={{ backgroundColor: selectedBgColor }}
+                        />
+                      )}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="start"
+                      sideOffset={6}
+                      className="w-60 p-3"
+                    >
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-foreground">
+                          Choose background
+                        </span>
+                        {selectedBgColor && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedBgColor(null);
+                              setColorMenuOpen(false);
+                            }}
+                            className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {STATUS_BG_COLORS.map((swatch) => {
+                          const active = selectedBgColor === swatch.hex;
+                          return (
+                            <button
+                              key={swatch.hex}
+                              type="button"
+                              aria-label={swatch.label}
+                              title={swatch.label}
+                              onClick={() => {
+                                setSelectedBgColor(swatch.hex);
+                                setColorMenuOpen(false);
+                              }}
+                              className={cn(
+                                "h-9 w-full cursor-pointer rounded-lg transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                active
+                                  ? "ring-2 ring-foreground ring-offset-2 ring-offset-popover"
+                                  : "ring-1 ring-border/70"
+                              )}
+                              style={{ backgroundColor: swatch.hex }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {!isImageMode ? (
+                  <span
+                    className={cn(
+                      "text-xs tabular-nums",
+                      exceedsTextLimit
+                        ? "font-medium text-destructive"
+                        : textContent.length >= 450
+                          ? "text-amber-500"
+                          : "text-muted-foreground"
+                    )}
+                  >
+                    {textContent.length} / {MAX_TEXT_STATUS_LENGTH}
+                  </span>
+                ) : (
+                  textContent.length > 0 && (
+                    <span
+                      className={cn(
+                        "text-xs tabular-nums",
+                        textContent.length > 650
+                          ? "text-amber-500"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {textContent.length} / {MAX_IMAGE_CAPTION_LENGTH}
+                    </span>
+                  )
+                )}
+                <Button
+                  type="submit"
+                  disabled={!canPost}
+                  size="sm"
+                  className="h-9 cursor-pointer rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-45"
+                >
+                  {posting ? (
+                    <>
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                      Publishing...
+                    </>
+                  ) : (
+                    "Publish"
+                  )}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <Dialog
