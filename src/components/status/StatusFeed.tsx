@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Share2,
   Trash2,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -49,20 +50,36 @@ import {
   deleteStatus,
   getPublicStatuses,
   getStatusById,
+  getVideoStatusQuota,
   resolveStatusImageUrl,
   toggleStatusReaction,
 } from "@/lib/api";
+import { useVideoStatusUpload } from "@/components/providers/VideoStatusUploadProvider";
 import { onStatusReactionUpdated } from "@/lib/socket";
+import {
+  MAX_OPTIMIZED_VIDEO_BYTES,
+  MAX_RAW_CLIENT_VIDEO_BYTES,
+  planAdaptiveVideoBitrate,
+} from "@/lib/videoCompression";
 import type {
   AuthUser,
   Chat,
   StatusAuthor,
   StatusItem,
   StatusMusicSelection,
+  VideoStatusQuota,
 } from "@/types/chat";
 import { cn } from "@/lib/utils";
 
 const MAX_STATUS_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_STATUS_VIDEO_DURATION_SECONDS = 30;
+const ALLOWED_VIDEO_MIMES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "video/x-m4v",
+  "video/3gpp",
+]);
 const MAX_TEXT_STATUS_LENGTH = 500;
 const MAX_IMAGE_CAPTION_LENGTH = 700;
 const PAGE_SIZE = 10;
@@ -193,6 +210,7 @@ const StatusPostRow = memo(function StatusPostRow({
   isMine,
   isDeleting,
   isOpeningChat,
+  isActive = false,
   isHighlighted = false,
   isMusicMuted = false,
   onToggleMusicMute,
@@ -205,6 +223,7 @@ const StatusPostRow = memo(function StatusPostRow({
   isMine: boolean;
   isDeleting: boolean;
   isOpeningChat: boolean;
+  isActive?: boolean;
   isHighlighted?: boolean;
   isMusicMuted?: boolean;
   onToggleMusicMute?: () => void;
@@ -215,13 +234,30 @@ const StatusPostRow = memo(function StatusPostRow({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [videoLoaded, setVideoLoaded] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const resolvedImageUrl =
     status.type === "image" && status.imageUrl
       ? resolveStatusImageUrl(status.imageUrl)
       : null;
   const reactionCount = status.reactionCount ?? 0;
   const reactedByMe = Boolean(status.reactedByMe);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || status.type !== "video") return;
+    video.muted = isMusicMuted;
+    if (isActive) {
+      void video.play().catch(() => {});
+    } else {
+      video.pause();
+      if (video.currentTime > 0) {
+        video.currentTime = 0;
+      }
+    }
+  }, [isActive, isMusicMuted, status.type]);
 
   const handleHeartClick = () => {
     if (!reactedByMe) {
@@ -287,13 +323,47 @@ const StatusPostRow = memo(function StatusPostRow({
           </div>
         )}
 
-        {/* Mute/Unmute Control when Status has Music */}
-        {status.music && onToggleMusicMute && (
+        {/* Full-Area Video Status — original resolution & smooth playback */}
+        {status.type === "video" && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black">
+            {status.videoUrl && !videoFailed ? (
+              <div className="relative flex h-full w-full items-center justify-center">
+                {!videoLoaded && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+                    <Loader2 className="size-7 animate-spin text-white/80" />
+                  </div>
+                )}
+                <video
+                  ref={videoRef}
+                  src={status.videoUrl}
+                  playsInline
+                  loop
+                  muted={isMusicMuted}
+                  preload="metadata"
+                  onLoadedData={() => setVideoLoaded(true)}
+                  onError={() => setVideoFailed(true)}
+                  className={cn(
+                    "h-full w-full object-contain transition-opacity duration-200",
+                    videoLoaded ? "opacity-100" : "opacity-0"
+                  )}
+                />
+              </div>
+            ) : (
+              <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-white/70">
+                <AlertCircle className="size-4" />
+                <span>Unable to load video</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Mute/Unmute Control when Status has Music or Video */}
+        {(status.music || status.type === "video") && onToggleMusicMute && (
           <button
             type="button"
             onClick={onToggleMusicMute}
-            aria-label={isMusicMuted ? "Unmute status music" : "Mute status music"}
-            title={isMusicMuted ? "Unmute music" : "Mute music"}
+            aria-label={isMusicMuted ? "Unmute status audio" : "Mute status audio"}
+            title={isMusicMuted ? "Unmute" : "Mute"}
             className="absolute right-3 top-3 z-10 flex size-9 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/65 active:scale-95"
           >
             {isMusicMuted ? (
@@ -371,11 +441,12 @@ const StatusPostRow = memo(function StatusPostRow({
 
         {/* Facebook Reels Bottom Gradient Overlay & Author Info + Three-Dot Menu */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pt-16 pb-4 text-white">
-          {status.type === "image" && status.textContent && (
-            <p className="pointer-events-auto mb-2.5 max-h-24 overflow-y-auto pr-14 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
-              {status.textContent}
-            </p>
-          )}
+          {(status.type === "image" || status.type === "video") &&
+            status.textContent && (
+              <p className="pointer-events-auto mb-2.5 max-h-24 overflow-y-auto pr-14 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95 drop-shadow-xs">
+                {status.textContent}
+              </p>
+            )}
 
           {status.music && (
             <div className="pointer-events-auto mb-2.5 inline-flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-xs font-medium text-white/95 ring-1 ring-white/15 backdrop-blur-md">
@@ -514,12 +585,29 @@ export default function StatusFeed({
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
+  const [videoMeta, setVideoMeta] = useState<{
+    durationSeconds: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [videoQuota, setVideoQuota] = useState<VideoStatusQuota | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStage, setUploadStage] = useState("");
   const [posting, setPosting] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const {
+    isBusy: isVideoUploadBusy,
+    lastCompleted: lastCompletedVideoUpload,
+    startVideoUpload,
+  } = useVideoStatusUpload();
+  const handledVideoJobsRef = useRef<Set<string>>(new Set());
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(false);
@@ -686,12 +774,43 @@ export default function StatusFeed({
     };
   }, [targetStatusId, onlyMine, isLoading, items, currentUser.id, onClearTargetStatus]);
 
+  useEffect(() => {
+    if (!composerOpen) return;
+    void getVideoStatusQuota()
+      .then((q) => setVideoQuota(q))
+      .catch(() => {});
+  }, [composerOpen]);
+
+  useEffect(() => {
+    if (!lastCompletedVideoUpload) return;
+    if (handledVideoJobsRef.current.has(lastCompletedVideoUpload.jobId)) return;
+    handledVideoJobsRef.current.add(lastCompletedVideoUpload.jobId);
+
+    setVideoQuota(lastCompletedVideoUpload.quota);
+    if (onlyMine) {
+      const confirmed = lastCompletedVideoUpload.status;
+      setItems((prev) => [
+        confirmed,
+        ...prev.filter((s) => s.id !== confirmed.id),
+      ]);
+    }
+  }, [lastCompletedVideoUpload, onlyMine]);
+
   const clearSelectedImage = () => {
     if (imagePreviewUrl) {
       URL.revokeObjectURL(imagePreviewUrl);
     }
     setImagePreviewUrl(null);
     setImageFile(null);
+  };
+
+  const clearSelectedVideo = () => {
+    if (videoPreviewUrl) {
+      URL.revokeObjectURL(videoPreviewUrl);
+    }
+    setVideoPreviewUrl(null);
+    setVideoFile(null);
+    setVideoMeta(null);
   };
 
   const handleSelectImageFile = (file: File | undefined) => {
@@ -705,11 +824,88 @@ export default function StatusFeed({
       return;
     }
     clearSelectedImage();
+    clearSelectedVideo();
     setSelectedBgColor(null);
     setColorMenuOpen(false);
     setComposerError(null);
     setImageFile(file);
     setImagePreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleSelectVideoFile = (file: File | undefined) => {
+    if (!file) return;
+    if (videoQuota && videoQuota.remaining <= 0) {
+      setComposerError(
+        "Daily limit reached: maximum 3 video statuses per 24 hours."
+      );
+      return;
+    }
+    const baseMime = file.type.split(";")[0]?.trim().toLowerCase() || "";
+    if (!ALLOWED_VIDEO_MIMES.has(baseMime)) {
+      setComposerError(
+        "Unsupported video format. Allowed: MP4, WebM, MOV, M4V, 3GP."
+      );
+      return;
+    }
+    if (file.size > MAX_RAW_CLIENT_VIDEO_BYTES) {
+      setComposerError(
+        "Video exceeds the 1 GB browser processing limit. Please choose a smaller file."
+      );
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      const duration = probe.duration;
+      const width = probe.videoWidth;
+      const height = probe.videoHeight;
+      if (!Number.isFinite(duration) || duration <= 0 || width <= 0 || height <= 0) {
+        URL.revokeObjectURL(objectUrl);
+        setComposerError("Unable to read video metadata. Please choose another file.");
+        return;
+      }
+      if (duration > MAX_STATUS_VIDEO_DURATION_SECONDS) {
+        URL.revokeObjectURL(objectUrl);
+        setComposerError("Video duration cannot exceed 30 seconds.");
+        return;
+      }
+      if (file.size > MAX_OPTIMIZED_VIDEO_BYTES) {
+        try {
+          planAdaptiveVideoBitrate({
+            durationSeconds: duration,
+            width,
+            height,
+          });
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          setComposerError(
+            err instanceof Error
+              ? err.message
+              : "Video cannot fit within 50 MB at its original resolution."
+          );
+          return;
+        }
+      }
+      clearSelectedImage();
+      clearSelectedVideo();
+      setSelectedBgColor(null);
+      setColorMenuOpen(false);
+      setComposerError(null);
+      setVideoFile(file);
+      setVideoPreviewUrl(objectUrl);
+      setVideoMeta({
+        durationSeconds: Number(duration.toFixed(2)),
+        width,
+        height,
+      });
+    };
+    probe.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      setComposerError("Unable to load video file.");
+    };
+    probe.src = objectUrl;
   };
 
   const handleTextChange = (val: string) => {
@@ -728,12 +924,43 @@ export default function StatusFeed({
     e.preventDefault();
     if (posting) return;
     const trimmed = textContent.trim();
-    if (!trimmed && !imageFile) {
-      setComposerError("Write something or add a photo to publish.");
+    if (!trimmed && !imageFile && !videoFile) {
+      setComposerError("Write something or add a photo or video to publish.");
       return;
     }
-    if (!imageFile && textContent.length > MAX_TEXT_STATUS_LENGTH) {
+    if (!imageFile && !videoFile && textContent.length > MAX_TEXT_STATUS_LENGTH) {
       setComposerError("Text Status cannot exceed 500 characters.");
+      return;
+    }
+
+    if (videoFile && videoMeta) {
+      const result = startVideoUpload({
+        file: videoFile,
+        durationSeconds: videoMeta.durationSeconds,
+        width: videoMeta.width,
+        height: videoMeta.height,
+        caption: trimmed || undefined,
+        musicTrackId: selectedMusic?.trackId,
+        musicStartSeconds: selectedMusic?.startSeconds,
+        musicEndSeconds: selectedMusic?.endSeconds,
+      });
+      if (!result.started) {
+        setComposerError(
+          result.reason || "A Video Status upload is already in progress."
+        );
+        return;
+      }
+
+      setTextContent("");
+      setSelectedBgColor(null);
+      setColorMenuOpen(false);
+      setSelectedMusic(null);
+      clearSelectedImage();
+      clearSelectedVideo();
+      setUploadProgress(0);
+      setUploadStage("");
+      setComposerError(null);
+      setComposerOpen(false);
       return;
     }
 
@@ -743,6 +970,7 @@ export default function StatusFeed({
       let created: StatusItem;
       if (imageFile) {
         setUploadProgress(5);
+        setUploadStage("Uploading photo...");
         created = await createImageStatus(
           {
             file: imageFile,
@@ -775,7 +1003,9 @@ export default function StatusFeed({
       setColorMenuOpen(false);
       setSelectedMusic(null);
       clearSelectedImage();
+      clearSelectedVideo();
       setUploadProgress(0);
+      setUploadStage("");
       setComposerOpen(false);
       setActiveIndex(0);
       scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
@@ -1000,11 +1230,13 @@ export default function StatusFeed({
     });
   }, [currentUser.id]);
 
-  const isImageMode = Boolean(imageFile);
+  const isMediaMode = Boolean(imageFile || videoFile);
   const exceedsTextLimit =
-    !isImageMode && textContent.length > MAX_TEXT_STATUS_LENGTH;
+    !isMediaMode && textContent.length > MAX_TEXT_STATUS_LENGTH;
   const canPost =
-    Boolean(hasTypedText || imageFile) && !exceedsTextLimit && !posting;
+    Boolean(hasTypedText || imageFile || videoFile) &&
+    !exceedsTextLimit &&
+    !posting;
 
   const scrollToReelIndex = useCallback(
     (nextIndex: number) => {
@@ -1258,13 +1490,16 @@ export default function StatusFeed({
             </div>
           ) : (
             <>
-              {items.map((status) => (
+              {items.map((status, idx) => (
                 <StatusPostRow
                   key={status.id}
                   status={status}
                   isMine={status.userId === currentUser.id}
                   isDeleting={deletingId === status.id}
                   isOpeningChat={openingChatForId === status.id}
+                  isActive={
+                    idx === activeIndex && !composerOpen && !musicPickerOpen
+                  }
                   isHighlighted={highlightedStatusId === status.id}
                   isMusicMuted={isMusicMuted}
                   onToggleMusicMute={handleToggleMusicMute}
@@ -1338,7 +1573,7 @@ export default function StatusFeed({
                 value={textContent}
                 onChange={(e) => handleTextChange(e.target.value)}
                 maxLength={
-                  isImageMode ? MAX_IMAGE_CAPTION_LENGTH : MAX_TEXT_STATUS_LENGTH
+                  isMediaMode ? MAX_IMAGE_CAPTION_LENGTH : MAX_TEXT_STATUS_LENGTH
                 }
                 rows={3}
                 placeholder="What's Happening Today?"
@@ -1346,7 +1581,35 @@ export default function StatusFeed({
               />
             </div>
 
-            {imagePreviewUrl ? (
+            {videoPreviewUrl ? (
+              <div className={cn(STATUS_STAGE_CLASS, "bg-black")}>
+                <video
+                  src={videoPreviewUrl}
+                  controls
+                  playsInline
+                  className="h-full w-full object-contain"
+                />
+                {videoMeta && (
+                  <span className="absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white">
+                    {Math.round(videoMeta.durationSeconds)}s · {videoMeta.width}×
+                    {videoMeta.height}
+                    {videoFile && videoFile.size > MAX_OPTIMIZED_VIDEO_BYTES
+                      ? " · Auto-optimize ≤50 MB"
+                      : ""}
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon-sm"
+                  onClick={clearSelectedVideo}
+                  aria-label="Remove video"
+                  className="absolute right-2.5 top-2.5 size-8 cursor-pointer rounded-full bg-black/65 text-white hover:bg-black/85"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+            ) : imagePreviewUrl ? (
               <div className={cn(STATUS_STAGE_CLASS, "bg-muted/40")}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -1414,11 +1677,21 @@ export default function StatusFeed({
             )}
 
             {posting && uploadProgress > 0 && (
-              <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-all duration-150"
-                  style={{ width: `${uploadProgress}%` }}
-                />
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="truncate">
+                    {uploadStage || "Publishing..."}
+                  </span>
+                  <span className="shrink-0 tabular-nums font-medium">
+                    {uploadProgress}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-150"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
               </div>
             )}
 
@@ -1443,6 +1716,17 @@ export default function StatusFeed({
                   }}
                 />
 
+                <input
+                  ref={videoFileInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/3gpp"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectVideoFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+
                 <Button
                   type="button"
                   variant="ghost"
@@ -1457,6 +1741,32 @@ export default function StatusFeed({
 
                 <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={
+                    posting || isVideoUploadBusy || videoQuota?.remaining === 0
+                  }
+                  onClick={() => videoFileInputRef.current?.click()}
+                  title={
+                    isVideoUploadBusy
+                      ? "Video upload in progress"
+                      : videoQuota
+                        ? `${videoQuota.remaining}/${videoQuota.limit} video uploads remaining today`
+                        : "Upload video (max 30s)"
+                  }
+                  className="h-9 cursor-pointer rounded-lg px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-45"
+                >
+                  <Video className="mr-1.5 size-4 text-primary" />
+                  Video
+                  {videoQuota && (
+                    <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+                      {videoQuota.remaining}/{videoQuota.limit}
+                    </span>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
                   variant={selectedMusic ? "secondary" : "ghost"}
                   size="sm"
                   disabled={posting}
@@ -1467,7 +1777,7 @@ export default function StatusFeed({
                   {selectedMusic ? "Change Music" : "Add Music"}
                 </Button>
 
-                {hasTypedText && !imageFile && (
+                {hasTypedText && !imageFile && !videoFile && (
                   <DropdownMenu
                     open={colorMenuOpen}
                     onOpenChange={setColorMenuOpen}
@@ -1545,7 +1855,7 @@ export default function StatusFeed({
               </div>
 
               <div className="flex items-center gap-2.5">
-                {!isImageMode ? (
+                {!isMediaMode ? (
                   <span
                     className={cn(
                       "text-xs tabular-nums",

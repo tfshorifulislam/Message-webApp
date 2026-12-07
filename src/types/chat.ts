@@ -444,7 +444,13 @@ export type SearchModal = {
   onNewChat: () => void;
 };
 
-export type StatusType = "text" | "image";
+export type StatusType = "text" | "image" | "video";
+
+export type VideoStatusQuota = {
+  limit: number;
+  used: number;
+  remaining: number;
+};
 
 export type StatusAuthor = {
   id: string;
@@ -487,6 +493,12 @@ export type StatusItem = {
   imageUrl: string | null;
   imageMimeType: string | null;
   imageByteSize: number | null;
+  videoUrl?: string | null;
+  videoMimeType?: string | null;
+  videoByteSize?: number | null;
+  videoDurationSeconds?: number | null;
+  videoWidth?: number | null;
+  videoHeight?: number | null;
   visibility: "public";
   expiresAt: string;
   createdAt: string;

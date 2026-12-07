@@ -75,10 +75,12 @@ export {
 export {
   createImageStatus,
   createTextStatus,
+  createVideoStatus,
   deleteStatus,
   getMyStatuses,
   getPublicStatuses,
   getStatusById,
+  getVideoStatusQuota,
   resolveStatusImageUrl,
   shareStatus,
   toggleStatusReaction,
