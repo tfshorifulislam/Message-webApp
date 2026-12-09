@@ -2,6 +2,17 @@ import type { FFmpeg } from "@ffmpeg/ffmpeg";
 
 export const MAX_OPTIMIZED_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_RAW_CLIENT_VIDEO_BYTES = 1024 * 1024 * 1024;
+/**
+ * Message videos are E2EE-encrypted and uploaded to Cloudinary as `raw`
+ * assets (Free plan cap: 10 MB). Plaintext is compressed to stay below
+ * that cap with margin for the encryption tag/container overhead. Keep
+ * in sync with MAX_DIRECT_ATTACHMENT_BYTES on the server.
+ */
+export const MAX_MESSAGE_VIDEO_BYTES = 9_900_000;
+
+function formatMegabytes(bytes: number): number {
+  return Math.max(1, Math.round(bytes / (1024 * 1024)));
+}
 
 export function computeMinAcceptableVideoKbps(
   width: number,
@@ -43,7 +54,7 @@ export function planAdaptiveVideoBitrate(input: {
 
   if (rawVideoKbps < minAcceptableKbps) {
     throw new Error(
-      `Video cannot fit within 50 MB at its original ${input.width}×${input.height} resolution without unacceptable quality loss. Try a shorter clip.`
+      `Video cannot fit within ${formatMegabytes(maxBytes)} MB at its original ${input.width}×${input.height} resolution without unacceptable quality loss. Try a shorter clip.`
     );
   }
 
@@ -149,17 +160,55 @@ async function getLoadedFfmpeg(signal?: AbortSignal): Promise<FFmpeg> {
   }
 }
 
+export async function probeVideoMetadata(file: File): Promise<{
+  durationSeconds: number;
+  width: number;
+  height: number;
+}> {
+  if (typeof document === "undefined") {
+    throw new Error("Video metadata is only available in the browser.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve, reject) => {
+      const probe = document.createElement("video");
+      probe.preload = "metadata";
+      probe.onloadedmetadata = () => {
+        const duration = probe.duration;
+        const width = probe.videoWidth;
+        const height = probe.videoHeight;
+        if (!Number.isFinite(duration) || duration <= 0 || width <= 0 || height <= 0) {
+          reject(new Error("Unable to read video metadata. Please choose another file."));
+          return;
+        }
+        resolve({
+          durationSeconds: Number(duration.toFixed(2)),
+          width,
+          height,
+        });
+      };
+      probe.onerror = () => reject(new Error("Unable to load video file."));
+      probe.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function optimizeVideoStatusForUpload(input: {
   file: File;
   durationSeconds: number;
   width: number;
   height: number;
+  maxOutputBytes?: number;
   signal?: AbortSignal;
   onProgress?: (percent: number, stage: string) => void;
 }): Promise<File> {
   throwIfAborted(input.signal);
 
-  if (input.file.size <= MAX_OPTIMIZED_VIDEO_BYTES) {
+  const maxOutputBytes = input.maxOutputBytes ?? MAX_OPTIMIZED_VIDEO_BYTES;
+
+  if (input.file.size <= maxOutputBytes) {
     return input.file;
   }
 
@@ -173,6 +222,7 @@ export async function optimizeVideoStatusForUpload(input: {
     durationSeconds: input.durationSeconds,
     width: input.width,
     height: input.height,
+    maxOutputBytes,
     safetyFactor: 0.92,
   });
 
@@ -189,7 +239,7 @@ export async function optimizeVideoStatusForUpload(input: {
 
   const onFfmpegProgress = ({ progress }: { progress: number }) => {
     const pct = Math.min(98, Math.max(5, Math.round(progress * 100)));
-    input.onProgress?.(pct, "Optimizing video to <= 50 MB...");
+    input.onProgress?.(pct, `Optimizing video to <= ${formatMegabytes(maxOutputBytes)} MB...`);
   };
 
   const onAbort = () => {
@@ -253,11 +303,12 @@ export async function optimizeVideoStatusForUpload(input: {
 
     let outputBlob = await runPass(firstPlan.videoKbps, firstPlan.audioKbps);
 
-    if (outputBlob.size > MAX_OPTIMIZED_VIDEO_BYTES) {
+    if (outputBlob.size > maxOutputBytes) {
       const tighterPlan = planAdaptiveVideoBitrate({
         durationSeconds: input.durationSeconds,
         width: input.width,
         height: input.height,
+        maxOutputBytes,
         safetyFactor: 0.8,
       });
       if (ffmpeg.loaded) {
@@ -266,9 +317,9 @@ export async function optimizeVideoStatusForUpload(input: {
       outputBlob = await runPass(tighterPlan.videoKbps, tighterPlan.audioKbps);
     }
 
-    if (outputBlob.size > MAX_OPTIMIZED_VIDEO_BYTES) {
+    if (outputBlob.size > maxOutputBytes) {
       throw new Error(
-        "Unable to optimize video under 50 MB at its original resolution without unacceptable quality loss."
+        `Unable to optimize video under ${formatMegabytes(maxOutputBytes)} MB at its original resolution without unacceptable quality loss.`
       );
     }
 

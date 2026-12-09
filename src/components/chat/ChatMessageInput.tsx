@@ -35,6 +35,12 @@ import {
   pickSupportedVoiceMimeType,
   VOICE_MAX_DURATION_SECONDS,
 } from "@/lib/voiceMessage";
+import {
+  MAX_MESSAGE_VIDEO_BYTES,
+  MAX_RAW_CLIENT_VIDEO_BYTES,
+  optimizeVideoStatusForUpload,
+  probeVideoMetadata,
+} from "@/lib/videoCompression";
 import { CHAT_CONTENT_CONTAINER_CLASS, cn } from "@/lib/utils";
 
 const TYPING_TIMEOUT_MS = 1500;
@@ -283,7 +289,15 @@ const ChatMessageInput = ({
     e.target.value = "";
     if (!file) return;
 
-    if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
+    const isVideoFile = file.type.startsWith("video/");
+    if (isVideoFile) {
+      // Videos over the upload cap are compressed at send time (below);
+      // only the browser-processing ceiling applies at selection time.
+      if (file.size > MAX_RAW_CLIENT_VIDEO_BYTES) {
+        setComposerNotice("Video file exceeds the 1 GB browser processing limit.");
+        return;
+      }
+    } else if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
       setComposerNotice("File exceeds the 25 MB upload limit.");
       return;
     }
@@ -325,6 +339,27 @@ const ChatMessageInput = ({
           mimeType: processed.mimeType,
           caption,
         };
+      } else if (attachmentDraft.isVideo) {
+        // Compress over-cap videos to the direct-upload limit (status
+        // defaults are untouched: same optimizer, explicit smaller cap).
+        let videoFile: File = attachmentDraft.file;
+        if (videoFile.size > MAX_MESSAGE_VIDEO_BYTES) {
+          const meta = await probeVideoMetadata(videoFile);
+          videoFile = await optimizeVideoStatusForUpload({
+            file: videoFile,
+            durationSeconds: meta.durationSeconds,
+            width: meta.width,
+            height: meta.height,
+            maxOutputBytes: MAX_MESSAGE_VIDEO_BYTES,
+            onProgress: (pct) => setUploadProgress(Math.round(pct * 0.5)),
+          });
+        }
+        payload = {
+          file: videoFile,
+          fileName: videoFile.name,
+          mimeType: videoFile.type || "video/mp4",
+          caption,
+        };
       } else {
         payload = {
           file: attachmentDraft.file,
@@ -333,7 +368,13 @@ const ChatMessageInput = ({
           caption,
         };
       }
-      await onSendAttachment(payload, (pct) => setUploadProgress(pct));
+      await onSendAttachment(payload, (pct) =>
+        setUploadProgress(
+          attachmentDraft.isVideo && attachmentDraft.file.size > MAX_MESSAGE_VIDEO_BYTES
+            ? Math.round(50 + pct * 0.5)
+            : pct
+        )
+      );
       clearAttachmentDraft();
       if (caption) {
         handleChange("");

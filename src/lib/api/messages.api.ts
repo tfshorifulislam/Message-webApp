@@ -274,6 +274,146 @@ export function uploadAttachmentFile(
   });
 }
 
+type DirectAttachmentAuthResponse = {
+  uploadUrl: string;
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  folder: string;
+  publicId: string;
+  deliveryType: "authenticated";
+  uploadToken: string;
+  maxBytes: number;
+};
+
+/**
+ * Uploads attachment ciphertext directly to Cloudinary (`raw/upload`),
+ * mirroring the status-video signed-upload pattern (statuses.api.ts):
+ * authorize (JSON) → signed FormData XHR to Cloudinary → finalize (JSON),
+ * which mints the same attachmentToken the existing sendMessage flow uses.
+ * Bypasses the API server (and its platform body-size limit) for the bytes.
+ */
+export async function uploadAttachmentFileDirect(
+  conversationId: string,
+  input: {
+    file: Blob;
+    fileName: string;
+    mimeType: string;
+  },
+  onProgress?: (percent: number) => void
+): Promise<{
+  attachmentToken: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+}> {
+  const authRes = await apiRequest<DataResponse<DirectAttachmentAuthResponse>>(
+    `/conversations/${encodeURIComponent(conversationId)}/attachments/authorize`,
+    {
+      method: "POST",
+      body: {
+        fileName: input.fileName || "attachment",
+        mimeType: input.mimeType || "application/octet-stream",
+        byteSize: input.file.size,
+      },
+    }
+  );
+  const auth = authRes.data;
+  onProgress?.(5);
+
+  const cloudResult = await new Promise<{
+    public_id: string;
+    secure_url: string;
+    bytes: number;
+  }>((resolve, reject) => {
+    const form = new FormData();
+    // Extensionless filename for raw assets (see cloudinary.service.ts).
+    form.append("file", input.file, auth.publicId);
+    form.append("api_key", auth.apiKey);
+    form.append("timestamp", String(auth.timestamp));
+    form.append("signature", auth.signature);
+    form.append("folder", auth.folder);
+    form.append("public_id", auth.publicId);
+    form.append("type", auth.deliveryType);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", auth.uploadUrl, true);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0 && onProgress) {
+        onProgress(
+          Math.min(92, Math.max(5, Math.round((event.loaded / event.total) * 92)))
+        );
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText) as {
+          public_id?: string;
+          secure_url?: string;
+          bytes?: number;
+          error?: { message?: string };
+        };
+        if (
+          xhr.status >= 200 &&
+          xhr.status < 300 &&
+          parsed.public_id &&
+          parsed.secure_url
+        ) {
+          resolve({
+            public_id: parsed.public_id,
+            secure_url: parsed.secure_url,
+            bytes: Number(parsed.bytes ?? input.file.size),
+          });
+          return;
+        }
+        reject(
+          new ApiError(
+            parsed.error?.message ||
+              `Cloudinary attachment upload failed (${xhr.status})`,
+            xhr.status
+          )
+        );
+      } catch {
+        reject(
+          new ApiError(`Cloudinary attachment upload failed (${xhr.status})`, xhr.status)
+        );
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new ApiError("Network error during attachment upload", 0));
+    };
+
+    xhr.send(form);
+  });
+
+  onProgress?.(95);
+  const finalizeRes = await apiRequest<
+    DataResponse<{
+      attachmentToken: string;
+      fileName: string;
+      mimeType: string;
+      byteSize: number;
+    }>
+  >(`/conversations/${encodeURIComponent(conversationId)}/attachments/finalize`, {
+    method: "POST",
+    body: {
+      uploadToken: auth.uploadToken,
+      publicId: cloudResult.public_id,
+      secureUrl: cloudResult.secure_url,
+      bytes: cloudResult.bytes,
+      fileName: input.fileName || "attachment",
+      mimeType: input.mimeType || "application/octet-stream",
+    },
+  });
+  onProgress?.(98);
+
+  return finalizeRes.data;
+}
+
 export function sendAttachmentMessage(
   conversationId: string,
   input: {

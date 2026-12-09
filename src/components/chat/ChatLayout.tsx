@@ -76,6 +76,7 @@ import {
   updateMyProfile,
   updateMySettings,
   uploadAttachmentFile,
+  uploadAttachmentFileDirect,
 } from "@/lib/api";
 import {
   connectSocket,
@@ -1928,15 +1929,29 @@ const ChatLayout = ({
 
     // Encrypt file locally with AES-256-GCM before uploading
     const encryptedMedia = await encryptMediaBlob(draft.file);
-    const uploadedFile = await uploadAttachmentFile(
-      convId,
-      {
-        file: encryptedMedia.encryptedBlob,
-        fileName: draft.fileName,
-        mimeType: "application/octet-stream",
-      },
-      onProgress
-    );
+    // Videos go direct-to-Cloudinary (signed raw upload of the ciphertext)
+    // so the bytes never pass through the API server's body-size limits.
+    // Images keep the existing server-proxied upload unchanged.
+    const isVideoDraft = draft.mimeType.startsWith("video/");
+    const uploadedFile = isVideoDraft
+      ? await uploadAttachmentFileDirect(
+          convId,
+          {
+            file: encryptedMedia.encryptedBlob,
+            fileName: draft.fileName,
+            mimeType: "application/octet-stream",
+          },
+          onProgress
+        )
+      : await uploadAttachmentFile(
+          convId,
+          {
+            file: encryptedMedia.encryptedBlob,
+            fileName: draft.fileName,
+            mimeType: "application/octet-stream",
+          },
+          onProgress
+        );
 
     const mediaDescriptor = {
       keyBase64: encryptedMedia.keyBase64,
